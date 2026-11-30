@@ -1,7 +1,0 @@
-# Static Frontend (AWS preview prototype)
-
-Creates a stable public HTTPS origin (API Gateway + Lambda) for a single-page app stored in an existing private S3 bucket in the same AWS account and region. No Helm or CDN. The service role can only read the configured prefix. Deployment needs IAM, Lambda, API Gateway, and CloudWatch provisioning permissions; the publishing job is separate and needs narrowly scoped S3 write permissions. Do not publish secrets, source maps, private artifacts, or untrusted PR builds under this prefix. The endpoint is public, not an access-control layer for preview apps.
-
-Publish to a dedicated prefix for each preview. Upload content-hashed files first without deleting previous versions. Set each object's MIME type. Smoke-check the new assets before writing index.html as the final operation. Version or record each entrypoint for rollback and restore it without deleting newer assets. Serialize publishers per preview. Use no-cache for HTML, and never overwrite hashes with different bytes. With this design, publishing a new frontend does not redeploy the reader.
-
-This is a continuity experiment, not a CDN replacement benchmark or a production recommendation. Start with a staging-only secret configuration. The proxy caps individual responses at 4 MiB; assets larger than that must use a different architecture. Check Console OAuth redirects and normal navigation before calling the preview usable. The endpoint reads from S3 in-region; cold starts and per-request charges must be measured separately from build duration.

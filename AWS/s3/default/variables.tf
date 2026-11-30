@@ -96,3 +96,25 @@ variable "role_arn" {
     error_message = "role_arn must be an IAM role ARN (arn:aws:iam::<account-id>:role/<name>)."
   }
 }
+
+variable "cloudfront_distribution_arn" {
+  type        = string
+  default     = ""
+  description = "Unset = no CloudFront access. Set the exact ARN of one distribution; requires the blueprint-managed bucket policy."
+
+  validation {
+    condition     = var.cloudfront_distribution_arn == "" || can(regex("^arn:aws:cloudfront::[0-9]{12}:distribution/[A-Z0-9]+$", var.cloudfront_distribution_arn))
+    error_message = "cloudfront_distribution_arn must be the ARN of one CloudFront distribution, without wildcards."
+  }
+}
+
+variable "cloudfront_read_prefix" {
+  type        = string
+  default     = ""
+  description = "Unset = allow the configured distribution to read the entire bucket. Set an object prefix without leading or trailing slashes."
+
+  validation {
+    condition     = var.cloudfront_read_prefix == "" || can(regex("^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$", var.cloudfront_read_prefix))
+    error_message = "cloudfront_read_prefix must contain slash-separated segments of letters, digits, hyphens or underscores."
+  }
+}

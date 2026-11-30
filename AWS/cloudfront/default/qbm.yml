@@ -5,8 +5,8 @@ metadata:
   name: "aws-cloudfront"
   displayName: "AWS CloudFront"
   primaryCategory: "Networking & Edge"
-  version: "1.2.1"
-  description: "AWS CloudFront CDN distribution in front of an HTTP/S origin (ALB, app host, or S3 website), with configurable caching, price class, custom domains, and geo restrictions"
+  version: "1.3.0"
+  description: "AWS CloudFront CDN distribution in front of an HTTP/S origin or a private S3 bucket, with configurable caching, price class, custom domains, and geo restrictions"
   icon: "app://qovery-console/cloudfront"
   serviceFamily: "cloudfront"
   categories:
@@ -46,8 +46,21 @@ spec:
   variables:
     - name: "origin_domain_name"
       type: "string"
-      required: true
-      description: "Hostname CloudFront pulls from (e.g. an ALB or S3 website endpoint). No scheme or path."
+      required: false
+      description: "Unset in private S3 mode. Otherwise set a bare origin hostname, with no scheme or path."
+    - name: "s3_bucket_name"
+      type: "string"
+      required: false
+      description: "Unset = use an HTTP origin. Set an existing private S3 bucket name to enable signed S3 requests."
+    - name: "s3_origin_path"
+      type: "string"
+      required: false
+      description: "Unset = serve the bucket root in S3 mode. Set a prefix such as /preview-42, without a trailing slash."
+    - name: "spa_fallback"
+      type: "bool"
+      required: false
+      default: "true"
+      description: "In S3 mode, serve the root document for extensionless page routes. Asset requests keep their original path."
     - name: "comment"
       type: "string"
       required: false
@@ -66,7 +79,7 @@ spec:
     - name: "default_root_object"
       type: "string"
       required: false
-      description: "Object returned for requests to the root URL (e.g. index.html). Empty = none."
+      description: "Unset = index.html in S3 mode, no root document in HTTP origin mode."
     - name: "price_class"
       type: "string"
       required: false

@@ -12,12 +12,46 @@ variable "qovery_cluster_name" {
 # User-provided variables
 variable "origin_domain_name" {
   type        = string
-  description = "Hostname CloudFront pulls from (e.g. an ALB or S3 website endpoint). No scheme or path."
+  default     = ""
+  description = "Unset in private S3 mode. Otherwise set a bare origin hostname, with no scheme or path."
 
   validation {
-    condition     = length(var.origin_domain_name) > 0 && !can(regex("://", var.origin_domain_name))
-    error_message = "origin_domain_name must be a bare hostname without a scheme (no http:// or https://)."
+    condition     = var.origin_domain_name == "" || can(regex("^[A-Za-z0-9][A-Za-z0-9.-]*$", var.origin_domain_name))
+    error_message = "origin_domain_name must be a bare hostname without a scheme or path."
   }
+
+  validation {
+    condition     = (var.origin_domain_name != "") != (var.s3_bucket_name != "")
+    error_message = "Set exactly one of origin_domain_name or s3_bucket_name."
+  }
+}
+
+variable "s3_bucket_name" {
+  type        = string
+  default     = ""
+  description = "Unset = use an HTTP origin. Set an existing private S3 bucket name to enable signed S3 requests."
+
+  validation {
+    condition     = var.s3_bucket_name == "" || can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.s3_bucket_name))
+    error_message = "s3_bucket_name must be a lowercase bucket name."
+  }
+}
+
+variable "s3_origin_path" {
+  type        = string
+  default     = ""
+  description = "Unset = serve the bucket root in S3 mode. Set a prefix such as /preview-42, without a trailing slash."
+
+  validation {
+    condition     = var.s3_origin_path == "" || (var.s3_bucket_name != "" && can(regex("^(/[A-Za-z0-9_-]+)+$", var.s3_origin_path)))
+    error_message = "s3_origin_path requires an S3 bucket and slash-prefixed segments containing letters, digits, hyphens or underscores."
+  }
+}
+
+variable "spa_fallback" {
+  type        = bool
+  default     = true
+  description = "In S3 mode, serve the root document for extensionless page routes. Asset requests keep their original path."
 }
 
 variable "comment" {
@@ -41,7 +75,7 @@ variable "is_ipv6_enabled" {
 variable "default_root_object" {
   type        = string
   default     = ""
-  description = "Object returned for requests to the root URL (e.g. index.html). Empty = none."
+  description = "Unset = index.html in S3 mode, no root document in HTTP origin mode."
 }
 
 variable "price_class" {
