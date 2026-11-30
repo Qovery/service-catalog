@@ -44,6 +44,13 @@ resource "aws_s3_bucket_public_access_block" "this" {
   block_public_policy     = true
   ignore_public_acls      = true
   restrict_public_buckets = true
+
+  lifecycle {
+    precondition {
+      condition     = var.cloudfront_distribution_arn == "" ? var.cloudfront_read_prefix == "" : var.bucket_policy
+      error_message = "CloudFront reads require bucket_policy = true and any read prefix requires a distribution ARN."
+    }
+  }
 }
 
 resource "aws_s3_bucket_policy" "this" {
@@ -52,7 +59,7 @@ resource "aws_s3_bucket_policy" "this" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
+    Statement = concat([{
       Sid       = "EnforceSecureTransport"
       Effect    = "Deny"
       Principal = "*"
@@ -66,7 +73,16 @@ resource "aws_s3_bucket_policy" "this" {
           "aws:SecureTransport" = "false"
         }
       }
-    }]
+      }], var.cloudfront_distribution_arn == "" ? [] : [{
+      Sid       = "AllowCloudFrontRead"
+      Effect    = "Allow"
+      Principal = { Service = "cloudfront.amazonaws.com" }
+      Action    = "s3:GetObject"
+      Resource  = ["${aws_s3_bucket.this.arn}/${var.cloudfront_read_prefix == "" ? "*" : "${var.cloudfront_read_prefix}/*"}"]
+      Condition = {
+        StringEquals = { "AWS:SourceArn" = var.cloudfront_distribution_arn }
+      }
+    }])
   })
 }
 

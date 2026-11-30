@@ -12,6 +12,8 @@ Creates an S3 bucket with encryption, versioning, and public access block config
 | `force_destroy` | bool   | no       |           | `false` | Allow bucket deletion even if it contains objects                                                                                                                                                                          |
 | `bucket_policy` | bool   | no       |           | `true`  | Enforce TLS: attach a bucket policy that denies plain HTTP requests                                                                                                                                                        |
 | `role_arn`      | string | no       |           | —       | Unset = use the cluster credentials directly. Set an IAM role ARN of the cluster's AWS account to assume it; cross-account roles are not supported.                                                                        |
+| `cloudfront_distribution_arn` | string | no | | — | Exact ARN of one CloudFront distribution. Requires `bucket_policy = true`. |
+| `cloudfront_read_prefix` | string | no | | — | Optional object prefix (e.g. `preview-42`) readable by that distribution. Unset grants it reads across the bucket. |
 
 ## Outputs
 
@@ -20,6 +22,10 @@ Creates an S3 bucket with encryption, versioning, and public access block config
 | `bucket_arn`    | Bucket ARN               |
 | `bucket_name`   | Bucket name (lowercased) |
 | `bucket_region` | Bucket region            |
+
+## CloudFront access
+
+Set `cloudfront_distribution_arn` after deploying the [CloudFront blueprint](../../cloudfront/default) in private S3 mode. Set `cloudfront_read_prefix` to match its origin path without the leading slash if serving only one folder. Do not set a distribution wildcard. The same policy still enforces TLS, and S3 Block Public Access stays on. No new S3 deploy permissions are required.
 
 ## Upgrading to 1.2.0
 

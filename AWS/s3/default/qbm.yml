@@ -5,7 +5,7 @@ metadata:
   name: "aws-s3"
   displayName: "Amazon S3"
   primaryCategory: "Storage"
-  version: "1.4.1"
+  version: "1.5.0"
   description: "S3 bucket with encryption, versioning, and public-access blocking"
   icon: "app://qovery-console/s3"
   serviceFamily: "s3"
@@ -76,6 +76,15 @@ spec:
       required: false
       description: "Unset = use the cluster credentials directly. Set an IAM role ARN of the cluster's AWS account to assume it; cross-account roles are not supported."
       pattern: "^(arn:aws(-cn|-us-gov|-iso|-iso-[bef])?:iam::[0-9]{12}:role(/|/[!-~]{1,510}/)[A-Za-z0-9+=,.@_-]{1,64})?$"
+
+    - name: "cloudfront_distribution_arn"
+      type: "string"
+      required: false
+      description: "Unset = no CloudFront access. Set the exact ARN of one distribution; requires the blueprint-managed bucket policy."
+    - name: "cloudfront_read_prefix"
+      type: "string"
+      required: false
+      description: "Unset = allow the configured distribution to read the entire bucket. Set an object prefix without leading or trailing slashes."
 
   outputs:
     - name: "bucket_arn"

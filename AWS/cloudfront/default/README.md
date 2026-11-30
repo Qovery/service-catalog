@@ -1,6 +1,6 @@
 # AWS CloudFront
 
-Creates an AWS CloudFront distribution in front of a single HTTP/S origin (an ALB, application host, or S3 website endpoint) with configurable caching, price class, optional custom domains, and geo restrictions.
+Creates an AWS CloudFront distribution in front of a single HTTP/S origin (an ALB, application host, or S3 website endpoint) or a private S3 bucket with configurable caching, price class, optional custom domains, and geo restrictions.
 
 By default the distribution serves over the CloudFront-managed `*.cloudfront.net` certificate; set `aliases` + `acm_certificate_arn` (certificate must be in **us-east-1**) to serve custom domains.
 
@@ -10,11 +10,14 @@ Uses the Qovery cluster's AWS credentials (`credentials.default: cluster`). The 
 
 ## Variables
 
-### Required
+### Origin mode (choose one)
 
-| Name                 | Type   | Description                                                                                          |
-| -------------------- | ------ | ---------------------------------------------------------------------------------------------------- |
-| `origin_domain_name` | string | Origin hostname CloudFront pulls from (e.g. an ALB, app host, or S3 website endpoint). Bare hostname, no scheme or path. |
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `origin_domain_name` | string | | HTTP/S mode: bare origin hostname without a scheme or path. |
+| `s3_bucket_name` | string | | Private S3 mode: name of an existing bucket, using its regional REST endpoint and signed requests. |
+| `s3_origin_path` | string | | S3 only: `/preview-42` or another slash-prefixed object path, without a trailing slash. Unset serves the bucket root. |
+| `spa_fallback` | bool | `true` | S3 only: rewrite extensionless routes to the root document. Requests under `/assets`, `/.well-known`, and final path segments containing a dot are left as is. |
 
 ### Distribution
 
@@ -23,7 +26,7 @@ Uses the Qovery cluster's AWS credentials (`credentials.default: cluster`). The 
 | `comment`             | string | `Managed by Qovery blueprint` | Distribution comment shown in the AWS console         |
 | `enabled`             | bool   | `true`                      | Whether the distribution accepts end-user requests      |
 | `is_ipv6_enabled`     | bool   | `true`                      | Enable IPv6                                             |
-| `default_root_object` | string |                             | Object returned for the root URL (e.g. `index.html`)    |
+| `default_root_object` | string |                             | Unset = `index.html` in S3 mode, no root document in HTTP origin mode.    |
 | `price_class`         | string | `PriceClass_100`            | `PriceClass_100`, `PriceClass_200`, or `PriceClass_All` |
 
 ### Origin
@@ -72,8 +75,16 @@ Uses the Qovery cluster's AWS credentials (`credentials.default: cluster`). The 
 
 ## Notes
 
-- Caching uses the self-contained `forwarded_values` config (query string forwarded, cookies not), so the blueprint doesn't depend on a managed cache policy id. The AWS provider is pinned to `~> 5.0`.
+- Caching uses the self-contained `forwarded_values` config (query strings forwarded only for HTTP origins, cookies never), so the blueprint doesn't depend on a managed cache policy id. The AWS provider is pinned to `~> 5.0`.
 - CloudFront is a global service; the provider `region` (from the cluster) only configures the AWS client.
+
+## Publish a static SPA from private S3
+
+1. Create an [S3 blueprint](../../s3/default) with its managed bucket policy enabled. Keep S3 Block Public Access on.
+2. Deploy this blueprint with `s3_bucket_name` and optionally `s3_origin_path = /preview-42`. Use one distinct bucket/prefix combination per distribution. The endpoint does not have read access until step 3.
+3. Set `cloudfront_distribution_arn` on the S3 blueprint to this distribution's `distribution_arn` output. If using `s3_origin_path`, set `cloudfront_read_prefix` to that same path without the leading slash. CloudFront never writes the bucket policy.
+4. From CI, upload assets before publishing `index.html` at the same prefix. Keep prior fingerprinted assets to support open tabs and rollbacks. Use `Cache-Control: no-cache` on the entry HTML with `min_ttl = 0`, and `Cache-Control: public, max-age=31536000, immutable` only for fingerprinted files. Set `max_ttl = 31536000` if the edge cache should also honor the full one-year TTL.
+5. Use the `url` output. This is a public HTTPS viewer endpoint; the bucket itself remains private. Do not publish private content without separate viewer access controls. A missing asset may return S3's 403 rather than 404, but must not be served as successful HTML by the SPA rewrite.
 
 ## Assuming an IAM role
 
@@ -110,3 +121,6 @@ Optional. Set the `role_arn` variable to make the blueprint assume an IAM role i
   ]
 }
 ```
+
+
+Private S3 mode additionally needs `s3:ListBucket` and `s3:GetBucketLocation` on the origin bucket for the lookup, and CloudFront create/read/update/delete origin access control permissions. When `spa_fallback` is enabled, it also needs CloudFront create/describe/get/update/publish/delete function permissions. The deploy role does not need `s3:GetObject` for serving and does not modify the S3 policy.

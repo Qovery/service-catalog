@@ -1,13 +1,13 @@
 {
   "version": "1",
-  "generatedAt": "2026-11-23T12:53:06Z",
+  "generatedAt": "2026-11-30T16:14:18Z",
   "blueprints": [
     {
       "name": "aws-cloudfront",
       "displayName": "AWS CloudFront",
       "primaryCategory": "Networking & Edge",
       "kind": "ServiceBlueprint",
-      "description": "AWS CloudFront CDN distribution in front of an HTTP/S origin (ALB, app host, or S3 website), with configurable caching, price class, custom domains, and geo restrictions",
+      "description": "AWS CloudFront CDN distribution in front of an HTTP/S origin or a private S3 bucket, with configurable caching, price class, custom domains, and geo restrictions",
       "icon": "app://qovery-console/cloudfront",
       "categories": [
         "cdn",
@@ -19,7 +19,7 @@
       "majorVersions": [
         {
           "serviceVersion": "default",
-          "latestTag": "AWS/cloudfront/default/1.2.1"
+          "latestTag": "AWS/cloudfront/default/1.3.0"
         }
       ]
     },
@@ -197,7 +197,7 @@
       "majorVersions": [
         {
           "serviceVersion": "default",
-          "latestTag": "AWS/s3/default/1.4.1"
+          "latestTag": "AWS/s3/default/1.5.0"
         }
       ]
     },
