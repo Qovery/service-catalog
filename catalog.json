@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "generatedAt": "2026-11-23T12:53:06Z",
+  "generatedAt": "2026-11-30T14:37:30Z",
   "blueprints": [
     {
       "name": "aws-cloudfront",
@@ -198,6 +198,27 @@
         {
           "serviceVersion": "default",
           "latestTag": "AWS/s3/default/1.4.1"
+        }
+      ]
+    },
+    {
+      "name": "aws-static-frontend",
+      "displayName": "Static Frontend",
+      "primaryCategory": "Compute & Runtime",
+      "kind": "ServiceBlueprint",
+      "description": "Serve a single-page application from a private S3 bucket over HTTPS without replacing the server when the assets change",
+      "icon": "app://qovery-console/s3",
+      "categories": [
+        "frontend",
+        "s3",
+        "spa"
+      ],
+      "provider": "AWS",
+      "serviceFamily": "static-frontend",
+      "majorVersions": [
+        {
+          "serviceVersion": "default",
+          "latestTag": "AWS/static-frontend/default/0.1.0"
         }
       ]
     },

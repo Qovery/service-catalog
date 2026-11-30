@@ -1,0 +1,43 @@
+apiVersion: "qovery.com/v1"
+kind: ServiceBlueprint
+metadata:
+  name: "aws-static-frontend"
+  displayName: "Static Frontend"
+  primaryCategory: "Compute & Runtime"
+  version: "0.1.0"
+  description: "Serve a single-page application from a private S3 bucket over HTTPS without replacing the server when the assets change"
+  icon: "app://qovery-console/s3"
+  serviceFamily: "static-frontend"
+  categories: ["frontend", "s3", "spa"]
+spec:
+  engine:
+    type: terraform
+    provider: AWS
+    terraform:
+      version: "1.9.7"
+    credentials:
+      default: cluster
+    backend:
+      default: qovery
+  contextVariables:
+    - name: "region"
+      source: "cluster.region"
+  variables:
+    - name: "name"
+      type: "string"
+      required: true
+      description: "Unique name for this preview endpoint in the AWS account"
+      pattern: "^[a-z][a-z0-9-]{2,38}[a-z0-9]$"
+    - name: "bucket_name"
+      type: "string"
+      required: true
+      description: "Existing private S3 bucket, in the same AWS region and account"
+      pattern: "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$"
+    - name: "release_prefix"
+      type: "string"
+      default: "preview"
+      description: "Dedicated prefix for public frontend build output only"
+      pattern: "^[a-z][a-z0-9-]{0,39}$"
+  outputs:
+    - name: "preview_url"
+      description: "Public HTTPS preview URL"
