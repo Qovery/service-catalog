@@ -140,7 +140,27 @@ BLUEPRINT_ID=$(curl -s -X POST "$API/environment/$ENVIRONMENT_ID/blueprint" \
 curl -s -X POST "$API/blueprint/$BLUEPRINT_ID/deploy" -H "Authorization: Token $QOVERY_API_TOKEN"
 ```
 
-AWS, GCP and SCW blueprints use cluster credentials and work with the mise task directly.
+AWS, GCP and SCW blueprints use cluster credentials by default and work with the mise task directly.
+
+### AWS apply returns AccessDenied
+
+Read the linked Terraform service logs and record the failing AWS action and caller ARN.
+A 403 on `cloudfront:CreateOriginAccessControl` or `cloudfront:CreateFunction` with the cluster
+role as caller means that role lacks a permission needed by the apply. A successful plan or bucket
+lookup can precede this error.
+
+If the RC manifest exposes `role_arn`, use an approved test role in the same AWS account.
+Its trust policy must allow the deployment principal to assume it, and its permissions must
+cover the blueprint's AWS operations. See [Assuming an IAM role (AWS blueprints)](https://www.qovery.com/docs/configuration/blueprints#assuming-an-iam-role-aws-blueprints).
+
+- For `deploy-service-rc`, append `{"name":"role_arn","value":"<approved-role-arn>"}` to the
+  `variables` list.
+- For an existing disposable service, keep its current RC and set
+  `"variables":{"role_arn":{"value":"<approved-role-arn>"}}` in the `update-service-rc`
+  payload. Preserve the existing service and its other inputs.
+- If the apply fails while assuming the role, check its trust policy. If AWS rejects a resource
+  action under the assumed role, check that role's resource permissions. If an approved role is
+  unavailable, report the caller and denied action and leave the permissions unchanged.
 
 ## Flow B — update from a published tag
 
