@@ -138,6 +138,7 @@ CI regenerates it and diffs (ignoring `generatedAt`); a stale `catalog.json` fai
 - Each Terraform `qbm.yml` variable must exist in `variables.tf`.
 - **Context variables:** every `contextVariables` entry must carry a `source` q-core knows (checked for every engine type), and for Terraform the variables that source fills must exist in `variables.tf` **without a `default`**. Missing any of these fails the build — see [Context variables](#context-variables--declare-what-you-consume-ci-validate-qbm).
 - `spec.engine.type` ∈ `terraform | opentofu | helm`; `terraform`/`opentofu` require a `version`; `helm` requires a `chart` `{repository, name, version}`.
+- **StackBlueprint:** `spec.credentials: cluster`, no `spec.engine` or `contextVariables`, and 1 to 10 `spec.stages`. A `Blueprint` stage pins an exact release tag (`X.Y.Z`, no `-rc`) of a ServiceBlueprint of the same provider that allows `cluster`. Each wire names a real member variable, a stack variable of the same type and sensitivity, an earlier stage's declared output, or a constant the member's rules accept. A `Build` stage only publishes, to a bucket and region wired from earlier stages. The check reads each member's `qbm.yml` at its tag, so run `git fetch --tags` before validating locally (CI's checkout fetches them). See the `qbm-authoring` skill.
 
 Terraform blueprints are additionally `terraform init -backend=false && terraform validate`d (CI: `validate-terraform`).
 
