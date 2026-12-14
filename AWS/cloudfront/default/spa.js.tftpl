@@ -1,0 +1,10 @@
+function handler(event) {
+    var request = event.request;
+    var path = request.uri;
+    var filename = path.replace(/\/+$/, '').split('/').pop();
+    var isAsset = /^\/(assets|\.well-known)(\/|$)/.test(path);
+    if (!isAsset && filename.indexOf('.') === -1) {
+        request.uri = '/' + ${root_document};
+    }
+    return request;
+}
