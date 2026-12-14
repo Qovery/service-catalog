@@ -212,6 +212,9 @@ A wire has exactly one key:
 
 Values are strings, like defaults: `{value: "true"}`, never `{value: true}`.
 
+No YAML anchors (`&name`) or aliases (`*name`, `<<: *name`) anywhere in a stack's `qbm.yml`:
+q-core reads a stack without resolving them, so write each value out. catalog-gen refuses them.
+
 `catalog-gen validate` checks every stage against its member's `qbm.yml` at the pinned tag, and
 q-core checks the same rules again when it creates a stack:
 

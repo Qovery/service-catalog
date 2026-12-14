@@ -917,13 +917,15 @@ fn validate_blueprints(root: &Path) -> Result<()> {
         };
 
         if kind == "StackBlueprint" {
-            stack::validate_stack(
-                &vd.full_path,
-                &vd.provider,
-                spec,
-                &|tag| stack::member_qbm_at_tag(root, tag),
-                &mut errors,
-            );
+            if stack::refuse_anchors_and_aliases(&vd.full_path, &content, &mut errors) {
+                stack::validate_stack(
+                    &vd.full_path,
+                    &vd.provider,
+                    spec,
+                    &|tag| stack::member_qbm_at_tag(root, tag),
+                    &mut errors,
+                );
+            }
         } else {
             let engine = spec.engine.as_ref();
             let engine_type = engine.and_then(|e| e.type_.as_deref());

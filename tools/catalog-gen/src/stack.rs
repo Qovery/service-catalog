@@ -8,7 +8,7 @@ use super::{
 };
 use regex::Regex;
 use serde::Deserialize;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
 const STAGE_NAME_PATTERN: &str = r"^[a-z][a-z0-9-]{0,29}$";
@@ -176,6 +176,37 @@ struct MemberOutput {
 struct Member {
     tag: String,
     spec: MemberSpec,
+}
+
+/// Refuses any YAML anchor or alias in a stack's qbm.yml, returning false when it found one:
+/// serde_yaml resolves aliases while q-core doesn't, so the two would read different stacks.
+pub fn refuse_anchors_and_aliases(dir: &str, content: &str, errors: &mut Vec<String>) -> bool {
+    let lines = anchor_and_alias_lines(content);
+    if lines.is_empty() {
+        return true;
+    }
+    let lines: Vec<String> = lines.iter().map(usize::to_string).collect();
+    errors.push(format!(
+        "{dir}: qbm.yml line {}: anchors (&name) and aliases (*name) aren't allowed in a StackBlueprint; write each value out",
+        lines.join(", ")
+    ));
+    false
+}
+
+/// serde_yaml leaves no trace of an alias it resolved, so each `&x` or `*x` is probed instead: with
+/// a space after the `&` or `*`, a real anchor or alias no longer parses (libyaml wants its name
+/// right there), while the same text inside a scalar or a comment still does.
+fn anchor_and_alias_lines(content: &str) -> BTreeSet<usize> {
+    let bytes = content.as_bytes();
+    let is_name_start = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
+    (1..bytes.len())
+        .filter(|&i| matches!(bytes[i - 1], b'&' | b'*') && is_name_start(bytes[i]))
+        .filter(|&i| {
+            let probe = format!("{} {}", &content[..i], &content[i..]);
+            serde_yaml::from_str::<serde_yaml::Value>(&probe).is_err()
+        })
+        .map(|i| content[..i].matches('\n').count() + 1)
+        .collect()
 }
 
 /// Reads `<dir>/qbm.yml` at a member's release tag. `Ok(None)` when this repo has no such tag.
@@ -772,7 +803,9 @@ fn value_violation(var: &VarDecl, value: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{allows_cluster_credentials, validate_stack, value_violation};
+    use super::{
+        allows_cluster_credentials, refuse_anchors_and_aliases, validate_stack, value_violation,
+    };
     use crate::{ValidateEngine, ValidateQbm, VarDecl};
 
     const DIR: &str = "AWS/static-frontend/default";
@@ -1021,6 +1054,43 @@ spec:
             ("  stages:", &format!("{ADD_VARIABLE}\"db_secret\"\n      sensitive: true\n      default: \"hunter2\"\n  stages:"), "spec.variables `db_secret`: a sensitive variable has no default"),
             ("random_suffix: {value: \"true\"}", "random_suffix: {input: bucket_name}", "stage `storage`: inputs.random_suffix: stack variable `bucket_name` is a string but `random_suffix` is a bool"),
         ]);
+    }
+
+    #[test]
+    fn a_stack_has_no_anchors_or_aliases() {
+        let refused = |stack: &str| {
+            let mut errors = Vec::new();
+            let clean = refuse_anchors_and_aliases(DIR, stack, &mut errors);
+            assert_eq!(clean, errors.is_empty(), "{errors:#?}");
+            errors
+        };
+        assert!(refused(STACK).is_empty(), "{:#?}", refused(STACK));
+
+        let aliased = STACK
+            .replacen("random_suffix: {value", "random_suffix: &yes {value", 1)
+            .replacen("bucket_policy: {value: \"true\"}", "bucket_policy: *yes", 1);
+        assert_eq!(
+            refused(&aliased),
+            [format!("{DIR}: qbm.yml line 28, 29: anchors (&name) and aliases (*name) aren't allowed in a StackBlueprint; write each value out")]
+        );
+        let anchor_only = STACK.replacen("      inputs:\n", "      inputs: &storage-inputs\n", 1);
+        assert!(
+            refused(&anchor_only)[0].contains("qbm.yml line 26: anchors"),
+            "{:#?}",
+            refused(&anchor_only)
+        );
+
+        let look_alike = r#"
+spec:
+  credentials: cluster # &not *an alias
+  variables:
+    - name: a&b*c
+      description: "Pick &one or *two"
+      pattern: '^[a-z]*x$'
+      notes: |
+        *bullet* and &amp;
+"#;
+        assert!(refused(look_alike).is_empty(), "{:#?}", refused(look_alike));
     }
 
     #[test]
