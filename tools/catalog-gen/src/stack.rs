@@ -20,8 +20,68 @@ const PREFIX_PATTERN: &str = r"^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$";
 /// The folder a Build stage reads in its image: absolute, never `/`, no `.` or `..` segment.
 const FOLDER_PATTERN: &str = r"^(/\.?[A-Za-z0-9_-][A-Za-z0-9._-]*)+$";
 
+/// A stage as written, its wires still raw: each is parsed alone so its errors name its key.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct RawStage {
+    name: String,
+    source: StageSource,
+    tag: Option<String>,
+    inputs: Option<BTreeMap<String, serde_yaml::Value>>,
+    publish: Option<BTreeMap<String, serde_yaml::Value>>,
+}
+
+impl RawStage {
+    /// The stage with its wires parsed, or one `<key>: <why>` line per wire that doesn't parse.
+    fn into_stage(self) -> Result<StackStage, Vec<String>> {
+        let mut problems = Vec::new();
+        let mut parse = |key: String, raw: serde_yaml::Value| {
+            serde_yaml::from_value::<Wire>(raw)
+                .map_err(|e| problems.push(format!("{key}: {e}")))
+                .ok()
+        };
+        let inputs = self.inputs.map(|inputs| {
+            inputs
+                .into_iter()
+                .filter_map(|(name, raw)| {
+                    Some((name.clone(), parse(format!("inputs.{name}"), raw)?))
+                })
+                .collect()
+        });
+        let mut unknown_keys = Vec::new();
+        let publish = self.publish.map(|raw| {
+            let mut publish = Publish::default();
+            for (key, raw) in raw {
+                let slot = match key.as_str() {
+                    "folder" => &mut publish.folder,
+                    "bucket" => &mut publish.bucket,
+                    "region" => &mut publish.region,
+                    "prefix" => &mut publish.prefix,
+                    _ => {
+                        unknown_keys.push(format!(
+                            "publish.{key}: publish takes folder, bucket, region and prefix only; nothing is wired into the Build"
+                        ));
+                        continue;
+                    }
+                };
+                *slot = parse(format!("publish.{key}"), raw);
+            }
+            publish
+        });
+        problems.extend(unknown_keys);
+        if !problems.is_empty() {
+            return Err(problems);
+        }
+        Ok(StackStage {
+            name: self.name,
+            source: self.source,
+            tag: self.tag,
+            inputs,
+            publish,
+        })
+    }
+}
+
 struct StackStage {
     name: String,
     source: StageSource,
@@ -70,8 +130,7 @@ impl Wire {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Default)]
 struct Publish {
     folder: Option<Wire>,
     bucket: Option<Wire>,
@@ -174,6 +233,12 @@ pub fn validate_stack(
     for var in &spec.variables {
         validate_var_constraints(dir, var, errors);
         validate_sensitive_naming(dir, var, errors);
+        if is_sensitive(var) && var.default.is_some() {
+            errors.push(format!(
+                "{dir}: spec.variables `{}`: a sensitive variable has no default; the person who creates the stack sets it",
+                var.name
+            ));
+        }
     }
 
     let Some(stages) = parse_stages(dir, spec.stages.as_ref(), errors) else {
@@ -252,20 +317,25 @@ fn parse_stages(
     let mut stages = Vec::with_capacity(seq.len());
     let mut all_parsed = true;
     for (i, raw_stage) in seq.iter().enumerate() {
-        match serde_yaml::from_value::<StackStage>(raw_stage.clone()) {
-            Ok(stage) => stages.push(stage),
-            Err(e) => {
-                let label = raw_stage
-                    .get("name")
-                    .and_then(serde_yaml::Value::as_str)
-                    .map_or_else(
-                        || format!("spec.stages[{i}]"),
-                        |name: &str| format!("stage `{name}`"),
-                    );
-                errors.push(format!("{dir}: {label}: {e}"));
-                all_parsed = false;
-            }
-        }
+        let label = raw_stage
+            .get("name")
+            .and_then(serde_yaml::Value::as_str)
+            .map_or_else(
+                || format!("spec.stages[{i}]"),
+                |name: &str| format!("stage `{name}`"),
+            );
+        let problems = match serde_yaml::from_value::<RawStage>(raw_stage.clone()) {
+            Err(e) => vec![e.to_string()],
+            Ok(raw) => match raw.into_stage() {
+                Ok(stage) => {
+                    stages.push(stage);
+                    continue;
+                }
+                Err(problems) => problems,
+            },
+        };
+        errors.extend(problems.iter().map(|p| format!("{dir}: {label}: {p}")));
+        all_parsed = false;
     }
     // Wires point at stages by name and position, so they mean nothing with a stage missing.
     all_parsed.then_some(stages)
@@ -647,7 +717,7 @@ fn is_sensitive(var: &VarDecl) -> bool {
 }
 
 /// Mirrors q-core's `FieldSchemaValidation.validateValue`, so a stack can't pin a value its
-/// member would refuse.
+/// member would refuse. JSON's duplicate-key, nesting and size limits stay q-core's, as for defaults.
 fn value_violation(var: &VarDecl, value: &str) -> Option<String> {
     let not_allowed = var
         .allowed_values
@@ -683,19 +753,32 @@ fn value_violation(var: &VarDecl, value: &str) -> Option<String> {
                     Err(_) => return Some(format!("its pattern {pattern} doesn't compile")),
                 }
             }
-            not_allowed.then(|| "not in allowedValues".to_string())
+            if not_allowed {
+                return Some("not in allowedValues".to_string());
+            }
+            let is_json = var
+                .format
+                .as_deref()
+                .is_some_and(|f| f.trim().eq_ignore_ascii_case("json"));
+            let valid_json = if value.trim().is_empty() {
+                var.required != Some(true)
+            } else {
+                serde_json::from_str::<serde_json::Value>(value).is_ok()
+            };
+            (is_json && !valid_json).then(|| "must be valid JSON".to_string())
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::validate_stack;
-    use crate::ValidateQbm;
+    use super::{allows_cluster_credentials, validate_stack, value_violation};
+    use crate::{ValidateEngine, ValidateQbm, VarDecl};
 
     const DIR: &str = "AWS/static-frontend/default";
 
-    // Mirrors the S4 stack: a bucket, a distribution reading it, and a site published into it.
+    // Mirrors the static-frontend stack: a bucket, a distribution reading it, and a site published
+    // into it.
     const STACK: &str = r#"
 apiVersion: "qovery.com/v1"
 kind: StackBlueprint
@@ -808,6 +891,7 @@ spec:
             "AWS/keys/default/1.0.0" => Some(member("ServiceBlueprint", ENGINE, KEYS)),
             "AWS/env-only/default/1.0.0" => Some(member("ServiceBlueprint", &env_only, S3)),
             "AWS/nested/default/1.0.0" => Some(member("StackBlueprint", "", "\n  stages: []")),
+            "AWS/defaults/default/1.0.0" => Some(member("ServiceBlueprint", ENGINE, DEFAULTS)),
             _ => None,
         }
     }
@@ -825,7 +909,7 @@ spec:
         errors
     }
 
-    // Each case edits the S4 fixture once and expects one error line saying why.
+    // Each case edits the static-frontend fixture once and expects one error line saying why.
     fn assert_refused(cases: &[(&str, &str, &str)]) {
         for (from, to, expected) in cases {
             assert_eq!(
@@ -842,6 +926,14 @@ spec:
             );
         }
     }
+
+    const DEFAULTS: &str = r#"
+  variables:
+    - {name: zone, type: string, required: true, default: ""}
+    - {name: tier, type: string, required: true, default: "small"}
+"#;
+
+    const ADD_VARIABLE: &str = "    - name: ";
 
     const KEYS_STAGES: &str =
         "    - name: keys\n      source: Blueprint\n      tag: AWS/keys/default/1.0.0\n";
@@ -883,6 +975,9 @@ spec:
             ("s3_bucket_name: {output: storage.bucket_name}", "s3_bucket_name: {output: storage}", "stage `cdn`: inputs.s3_bucket_name: output `storage` must be `<stage>.<output>`"),
             ("random_suffix: {value: \"true\"}", "random_suffix: {value: \"true\", input: bucket_name}", "stage `storage`: inputs.random_suffix: set exactly one of input, output or value"),
             ("bucket_name: {input: bucket_name}", "bucket_name: {input: bucket}", "stage `storage`: inputs.bucket_name: {input: bucket} names no variable of spec.variables"),
+            ("random_suffix: {value: \"true\"}", "random_suffix: {value: true}", "stage `storage`: inputs.random_suffix: invalid type: boolean `true`, expected a string"),
+            ("bucket_name: {input: bucket_name}", "bucket_name: {inptu: bucket_name}", "stage `storage`: inputs.bucket_name: unknown field `inptu`"),
+            ("        prefix: {value: \"site\"}", "        prefix: site", "stage `site`: publish.prefix: invalid type: string \"site\""),
         ]);
     }
 
@@ -921,8 +1016,136 @@ spec:
             ("force_destroy: {value: \"true\"}", "force_destroy: {value: \"yes\"}", "stage `storage`: inputs.force_destroy: value \"yes\" breaks the member's rule: must be true or false"),
             ("        bucket_name: {input: bucket_name}\n", "", "stage `storage`: inputs: `bucket_name` is required by `AWS/s3/default/1.5.0` and has no default, so the stack must wire it"),
             ("  stages:", spare, "spec.variables `spare`: no stage uses it"),
+            ("  stages:", &format!("{ADD_VARIABLE}\"api_token\"\n  stages:"), "'api_token' name looks sensitive"),
+            ("  stages:", &format!("{ADD_VARIABLE}\"spare\"\n      min: 1\n  stages:"), "'spare' min/max can only be used with type: number"),
+            ("  stages:", &format!("{ADD_VARIABLE}\"db_secret\"\n      sensitive: true\n      default: \"hunter2\"\n  stages:"), "spec.variables `db_secret`: a sensitive variable has no default"),
             ("random_suffix: {value: \"true\"}", "random_suffix: {input: bucket_name}", "stage `storage`: inputs.random_suffix: stack variable `bucket_name` is a string but `random_suffix` is a bool"),
         ]);
+    }
+
+    #[test]
+    fn an_empty_default_does_not_count_as_one() {
+        let stack = STACK.replacen(
+            "    - name: site\n",
+            "    - name: defaults\n      source: Blueprint\n      tag: AWS/defaults/default/1.0.0\n    - name: site\n",
+            1,
+        );
+        let errors = errors_for(&stack);
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.contains("stage `defaults`: inputs: `zone` is required")),
+            "{errors:#?}"
+        );
+        assert!(!errors.iter().any(|e| e.contains("`tier`")), "{errors:#?}");
+    }
+
+    #[test]
+    fn a_member_allows_cluster_credentials_as_q_core_decides() {
+        let cases = [
+            ("type: helm", true),
+            ("type: terraform\ncredentials: {default: cluster}", true),
+            ("type: terraform\ncredentials: {default: env, allowedValues: [cluster, env], overridable: true}", true),
+            ("type: terraform\ncredentials: {default: env, allowedValues: [cluster, env]}", false),
+            ("type: terraform\ncredentials: {default: cluster, allowedValues: [env]}", false),
+            ("type: terraform", false),
+        ];
+        for (yaml, allowed) in cases {
+            let engine: ValidateEngine =
+                serde_yaml::from_str(yaml).expect("test engine should parse");
+            assert_eq!(allows_cluster_credentials(Some(&engine)), allowed, "{yaml}");
+        }
+        assert!(!allows_cluster_credentials(None), "a member with no engine");
+    }
+
+    #[test]
+    fn a_value_passes_the_member_variable_rule_as_q_core_checks_it() {
+        let cases = [
+            (
+                "{name: n, type: number}",
+                "1.5",
+                Some("must be a whole number"),
+            ),
+            (
+                "{name: n, type: number}",
+                "abc",
+                Some("must be a whole number"),
+            ),
+            ("{name: n, type: number, min: 2}", "1", Some("below min 2")),
+            (
+                "{name: n, type: number, max: 10}",
+                "11",
+                Some("above max 10"),
+            ),
+            ("{name: n, type: number, min: 2, max: 10}", "10", None),
+            (
+                "{name: n, type: number, allowedValues: ['80', '443']}",
+                "8080",
+                Some("not in allowedValues"),
+            ),
+            (
+                "{name: n, type: number, allowedValues: ['80', '443']}",
+                "443",
+                None,
+            ),
+            (
+                "{name: b, type: bool}",
+                "True",
+                Some("must be true or false"),
+            ),
+            (
+                "{name: s, minLength: 3}",
+                "ab",
+                Some("shorter than minLength 3"),
+            ),
+            (
+                "{name: s, maxLength: 3}",
+                "abcd",
+                Some("longer than maxLength 3"),
+            ),
+            (
+                "{name: s, type: string, minLength: 3, maxLength: 3}",
+                "abc",
+                None,
+            ),
+            (
+                "{name: s, allowedValues: [gp2, gp3]}",
+                "io1",
+                Some("not in allowedValues"),
+            ),
+            ("{name: s, allowedValues: [gp2, gp3]}", "gp3", None),
+            (
+                "{name: s, pattern: '[a-z]+'}",
+                "abc1",
+                Some("must match [a-z]+"),
+            ),
+            (
+                "{name: j, format: json}",
+                "{\"a\":",
+                Some("must be valid JSON"),
+            ),
+            ("{name: j, format: ' JSON '}", "{\"a\": 1}", None),
+            ("{name: j, format: json}", "", None),
+            (
+                "{name: j, format: json, required: true}",
+                " ",
+                Some("must be valid JSON"),
+            ),
+        ];
+        for (yaml, value, expected) in cases {
+            let var: VarDecl = serde_yaml::from_str(yaml).expect("test variable should parse");
+            let violation = value_violation(&var, value);
+            match expected {
+                Some(why) => assert!(
+                    violation.as_deref().is_some_and(|v| v.contains(why)),
+                    "{yaml} with {value:?}: expected {why:?}, got {violation:?}"
+                ),
+                None => assert!(
+                    violation.is_none(),
+                    "{yaml} with {value:?}: got {violation:?}"
+                ),
+            }
+        }
     }
 
     #[test]
@@ -942,7 +1165,8 @@ spec:
             ("folder: {input: site_folder}", "folder: {output: storage.bucket_name}", "stage `site`: publish.folder: must be a value or a stack variable"),
             ("'^(/\\.?[A-Za-z0-9_-][A-Za-z0-9._-]*)+$'", "'^/.*$'", "stage `site`: publish.folder: stack variable `site_folder` must declare pattern"),
             ("        prefix: {value: \"site\"}\n", "", "stage `site`: publish.prefix: is required"),
-            ("        prefix: {value: \"site\"}\n", "        prefix: {value: \"site\"}\n        env: {input: bucket_name}\n", "stage `site`: unknown field `env`"),
+            ("        prefix: {value: \"site\"}\n", "        prefix: {value: \"site\"}\n        env: {input: bucket_name}\n", "stage `site`: publish.env: publish takes folder, bucket, region and prefix only"),
+            ("      source: Build\n", "      source: Build\n      inputs: {}\n", "stage `site`: inputs: a Build stage takes no inputs"),
             ("      source: Blueprint\n      tag: AWS/cloudfront", "      source: Blueprint\n      publish: {prefix: {value: x}}\n      tag: AWS/cloudfront", "stage `cdn`: publish: only a Build stage publishes"),
         ]);
         let errors = errors_for(&second_build);
