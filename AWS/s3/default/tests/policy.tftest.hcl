@@ -1,4 +1,8 @@
+# Mocked apply, not plan: override_during = plan needs Terraform 1.11, and `terraform init` on the
+# blueprint's default 1.9.7 parses this file. No provider here reaches AWS.
 mock_provider "aws" {}
+
+mock_provider "random" {}
 
 variables {
   region                 = "eu-west-3"
@@ -9,8 +13,7 @@ variables {
 }
 
 override_resource {
-  target          = aws_s3_bucket.this
-  override_during = plan
+  target = aws_s3_bucket.this
   values = {
     id                          = "my-site"
     arn                         = "arn:aws:s3:::my-site"
@@ -19,23 +22,21 @@ override_resource {
 }
 
 override_resource {
-  target          = random_string.suffix
-  override_during = plan
+  target = random_string.suffix
   values = {
     result = "abcd1234"
   }
 }
 
 override_data {
-  target          = data.aws_caller_identity.current
-  override_during = plan
+  target = data.aws_caller_identity.current
   values = {
     account_id = "123456789012"
   }
 }
 
 run "defaults_keep_the_1_4_1_policy" {
-  command = plan
+  command = apply
 
   assert {
     condition     = aws_s3_bucket_policy.this[0].policy == "{\"Statement\":[{\"Action\":\"s3:*\",\"Condition\":{\"Bool\":{\"aws:SecureTransport\":\"false\"}},\"Effect\":\"Deny\",\"Principal\":\"*\",\"Resource\":[\"arn:aws:s3:::my-site\",\"arn:aws:s3:::my-site/*\"],\"Sid\":\"EnforceSecureTransport\"}],\"Version\":\"2012-10-17\"}"
@@ -56,10 +57,15 @@ run "defaults_keep_the_1_4_1_policy" {
     condition     = aws_s3_bucket.this.bucket == "my-site"
     error_message = "With the defaults, the bucket must keep its lowercased name."
   }
+
+  assert {
+    condition     = output.bucket_regional_domain_name == "my-site.s3.eu-west-3.amazonaws.com"
+    error_message = "bucket_regional_domain_name must be the bucket's regional domain."
+  }
 }
 
 run "read_on_a_prefix" {
-  command = plan
+  command = apply
 
   variables {
     allow_cloudfront_read  = true
@@ -93,7 +99,7 @@ run "read_on_a_prefix" {
 }
 
 run "read_without_a_prefix" {
-  command = plan
+  command = apply
 
   variables {
     allow_cloudfront_read = true
@@ -106,31 +112,16 @@ run "read_without_a_prefix" {
 }
 
 run "random_suffix" {
-  command = plan
+  command = apply
 
   variables {
     bucket_name   = "My-Site"
     random_suffix = true
   }
 
-  override_resource {
-    target          = aws_s3_bucket.this
-    override_during = plan
-    values = {
-      id                          = "my-site-abcd1234"
-      arn                         = "arn:aws:s3:::my-site-abcd1234"
-      bucket_regional_domain_name = "my-site-abcd1234.s3.eu-west-3.amazonaws.com"
-    }
-  }
-
   assert {
     condition     = aws_s3_bucket.this.bucket == "my-site-abcd1234"
     error_message = "The suffix must be appended to the lowercased bucket name."
-  }
-
-  assert {
-    condition     = output.bucket_regional_domain_name == "my-site-abcd1234.s3.eu-west-3.amazonaws.com"
-    error_message = "bucket_regional_domain_name must be the bucket's regional domain."
   }
 }
 
