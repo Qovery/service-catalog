@@ -8,7 +8,7 @@ This is a `StackBlueprint`. It holds no Terraform of its own: it composes two re
 
 | Stage | Source | What it is |
 | --- | --- | --- |
-| `storage` | [`AWS/s3/default/1.5.0`](../../s3/default) | A private, versioned, encrypted bucket. CloudFront distributions of the account can read its `site/` folder, and nothing else can read it. |
+| `storage` | [`AWS/s3/default/1.5.0`](../../s3/default) | A private, versioned, encrypted bucket. CloudFront distributions of the account can read its `site/` folder, and nothing public can read it: Block Public Access is on. |
 | `cdn` | [`AWS/cloudfront/default/1.3.0`](../../cloudfront/default) | A distribution in S3 mode on the bucket's `/site` folder: origin access control, deep links sent to `index.html`, security headers, and a real 404. |
 | `site` | `Build` | Your project's Build, given when the stack is created. Each deployment builds the image, reads `site_folder` out of it and uploads the files to the bucket under `site/`. |
 
@@ -21,7 +21,7 @@ Each stage starts once the previous one is deployed, and reads what it needs fro
 | Name | Type | Description |
 | --- | --- | --- |
 | `bucket_name` | string | Base name of the bucket. Lowercased, then `-` and 8 random lowercase letters or digits are appended, so two stacks never share a bucket: 3–54 letters, digits or hyphens, starting and ending with a letter or digit. |
-| `site_folder` | string | Absolute path of the built site inside your image, such as `/usr/share/nginx/html` or `/app/dist`. Never `/`, and no `.` or `..` segment. Only regular files are uploaded. Put a `404.html` at its root: CloudFront answers it for any missing file. |
+| `site_folder` | string | Absolute path of the built site inside your image, such as `/usr/share/nginx/html` or `/app/dist`. Never `/`, and no `.` or `..` segment. The folder and its parents must hold only regular files and folders, since a link or a device fails the deployment, and at most 10 000 files and 512 MiB. Put a `404.html` at its root: CloudFront answers it for any missing file. |
 
 Every other input of the two members is either pinned by the stack (below) or left to the member's default.
 
@@ -49,7 +49,8 @@ The repository needs a Dockerfile whose image holds the built site in `site_fold
    }
    ```
 
-3. Follow `GET /blueprint/{id}`: its `phase`, `members` and `failed_member` say which stage runs or failed, and why. Once it is deployed, open the `cdn` member's `url` output.
+3. Follow `GET /blueprint/{id}`: `members` lists each stage's service, and `latest_deployment.phase` and `latest_deployment.failed_member` say which stage runs or failed, and why.
+4. Once it is deployed, open the site: its URL is the `cdn` member's `url` output. Qovery publishes each Terraform output of a member as a built-in variable of the environment, as for any Terraform blueprint: `QOVERY_OUTPUT_TERRAFORM_<short id>_<output>`, where the short id is `Z` and the first 8 characters of the `cdn` member's `service_id`. List them with `GET /variable?parent_id=<environmentId>&scope=ENVIRONMENT`, or on the environment's variables page in the console.
 
 ## What the stack pins, and why
 
@@ -70,11 +71,12 @@ The bucket and the region the site is uploaded to come only from the `storage` s
 ## Deploying and releasing
 
 - **A deployment runs every stage**: the bucket and the distribution are planned and applied again (with no change when nothing moved), then the site is built and uploaded.
-- **The upload order keeps open tabs working.** Hashed and other non-HTML files go first, with `Cache-Control: public, max-age=31536000, immutable` on hashed files; HTML files go last, the root `index.html` very last, with `Cache-Control: no-cache`. Nothing is deleted, so a page opened before a release still loads its lazy files after it, and the new version shows on the next page load with no cache purge.
+- **The upload order keeps open tabs working.** Every non-HTML file goes first, then the release record, then the HTML files, the root `index.html` last. Nothing is deleted, so a page opened before a release still loads its lazy files after it, and the new version shows on the next page load with no cache purge.
+- **Cache headers.** A non-HTML file under `assets/`, `_next/static/` or `static/`, or one whose name has a hash segment (8 to 64 letters, digits or `_`, with at least one digit and one letter, between `.` or `-`), gets `Cache-Control: public, max-age=31536000, immutable`. Every other file, every HTML file included, gets `no-cache`. A file under those folders is cached for a year even without a hash in its name, so a changed `assets/logo.svg` stays stale in browsers: hash the names there, or keep a file you change in place elsewhere.
 - **Deep links** load `index.html`, unless the last part of the path has a dot: `/docs/v1.2` is treated as a file. A missing file is a 404, never the app with a 200.
 - **Everything in the folder is public.** A value the build writes into the files is served to anyone. Pass secrets to the build as Build secrets only, never as public build variables (`VITE_`, `NEXT_PUBLIC_`, …).
 - **Each upload writes a release record**, `site/.qovery/releases/<execution id>.json`: the ids, the commit, the image digest and the file list. It sits in the served folder, so CloudFront serves it; it holds no secret.
-- **A failed build or upload fails the deployment**, and the stack names the `site` stage and the cause. What the previous release uploaded keeps serving.
+- **A failed build or upload fails the deployment**, and the stack names the `site` stage and the cause. What the previous release uploaded keeps serving, except when the failure comes while the HTML uploads: some pages may then be on the new release already, so deploy again.
 
 ## Deleting it
 
@@ -91,9 +93,13 @@ Delete the stack with `DELETE /blueprint/{id}`. Its stages are deleted in revers
 
 Each stack creates one bucket, one distribution, one origin access control and one CloudFront function. An AWS account holds 200 distributions, and 100 origin access controls and 100 functions, by default.
 
+**Storage grows with each release.** The bucket keeps versioning on, and each deployment uploads every file again, so every release adds an old version of each file. This version adds no lifecycle rule to expire them: 2 000 files and 100 releases keep 200 000 object versions, which are billed, and which deleting the stack removes one by one.
+
 ## Required AWS IAM permissions
 
 The cluster's credentials must allow the actions below: the [S3](../../s3/default/README.md#required-aws-iam-permissions) and [CloudFront](../../cloudfront/default/README.md#required-aws-iam-permissions) members' own, plus `s3:PutObject` on the `site/` folder for the upload. The bucket deletes are used to empty the bucket on delete (`force_destroy`). The `acm` actions are only used with a custom domain, which this version doesn't set.
+
+The bucket's random suffix doesn't narrow these resources: bucket names are chosen at create, so the actions cover every bucket the credentials can reach. What keeps the upload in its own bucket is the stack: the bucket and region come only from the `storage` stage's outputs, every key is built under `site/`, and each upload checks that the bucket belongs to the cluster's AWS account.
 
 ```json
 {
