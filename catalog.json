@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "generatedAt": "2026-12-16T07:48:25Z",
+  "generatedAt": "2026-12-18T16:46:32Z",
   "blueprints": [
     {
       "name": "aws-cloudfront",
@@ -198,6 +198,28 @@
         {
           "serviceVersion": "default",
           "latestTag": "AWS/s3/default/1.5.0"
+        }
+      ]
+    },
+    {
+      "name": "aws-static-frontend",
+      "displayName": "Static frontend (S3 + CloudFront)",
+      "primaryCategory": "Networking & Edge",
+      "kind": "StackBlueprint",
+      "description": "A static site built from your Git repository's own Dockerfile, served from a private S3 bucket through a CloudFront distribution over HTTPS",
+      "icon": "app://qovery-console/cloudfront",
+      "categories": [
+        "cdn",
+        "s3",
+        "cloudfront",
+        "static-site"
+      ],
+      "provider": "AWS",
+      "serviceFamily": "static-frontend",
+      "majorVersions": [
+        {
+          "serviceVersion": "default",
+          "latestTag": "AWS/static-frontend/default/1.0.0"
         }
       ]
     },
