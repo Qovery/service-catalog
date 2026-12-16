@@ -19,7 +19,7 @@ Uses the Qovery cluster's AWS credentials (`credentials.default: cluster`). The 
 
 ### S3 mode
 
-Ignored in custom mode, except `s3_origin_path`, which is refused there.
+For a custom origin, leave `s3_bucket_region` and `s3_origin_path` empty. The blueprint validates any explicit bucket region in both modes, but only uses it for S3 origins. Custom origins reject `s3_origin_path` and ignore `spa_fallback`.
 
 | Name               | Type   | Default          | Description |
 | ------------------ | ------ | ---------------- | ----------- |
