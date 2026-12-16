@@ -5,7 +5,7 @@ metadata:
   name: "aws-s3"
   displayName: "Amazon S3"
   primaryCategory: "Storage"
-  version: "1.4.1"
+  version: "1.5.0"
   description: "S3 bucket with encryption, versioning, and public-access blocking"
   icon: "app://qovery-console/s3"
   serviceFamily: "s3"
@@ -71,6 +71,21 @@ spec:
       required: false
       default: "true"
       description: "Enforce TLS: attach a bucket policy that denies plain HTTP requests"
+    - name: "allow_cloudfront_read"
+      type: "bool"
+      required: false
+      default: "false"
+      description: "Unset = no CloudFront access. Set true to let CloudFront distributions of this AWS account read objects; needs bucket_policy."
+    - name: "cloudfront_read_prefix"
+      type: "string"
+      required: false
+      description: "Unset = CloudFront reads the whole bucket. Set a folder such as site or site/v1, no leading or trailing /, to limit reads to it; needs allow_cloudfront_read."
+      pattern: "^([A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*)?$"
+    - name: "random_suffix"
+      type: "bool"
+      required: false
+      default: "false"
+      description: "Unset = the bucket is named bucket_name. Set true to add a random 8-character suffix (bucket_name then 54 chars max); changing it replaces the bucket."
     - name: "role_arn"
       type: "string"
       required: false
@@ -81,6 +96,8 @@ spec:
     - name: "bucket_arn"
       description: "Bucket ARN"
     - name: "bucket_name"
-      description: "Bucket name"
+      description: "Bucket name, lowercased, with the random suffix when set"
     - name: "bucket_region"
       description: "Bucket region"
+    - name: "bucket_regional_domain_name"
+      description: "Regional domain name, <bucket>.s3.<region>.amazonaws.com"
