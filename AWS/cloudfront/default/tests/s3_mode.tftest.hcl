@@ -359,3 +359,36 @@ run "refuses_a_partial_region" {
 
   expect_failures = [var.s3_bucket_region]
 }
+
+run "refuses_govcloud_region" {
+  command = plan
+
+  variables {
+    s3_bucket_name   = "my-site-abcd1234"
+    s3_bucket_region = "us-gov-west-1"
+  }
+
+  expect_failures = [var.s3_bucket_region]
+}
+
+run "refuses_china_region" {
+  command = plan
+
+  variables {
+    s3_bucket_name   = "my-site-abcd1234"
+    s3_bucket_region = "cn-north-1"
+  }
+
+  expect_failures = [var.s3_bucket_region]
+}
+
+run "refuses_china_cluster_region" {
+  command = plan
+
+  variables {
+    s3_bucket_name = "my-site-abcd1234"
+    region         = "cn-northwest-1"
+  }
+
+  expect_failures = [var.s3_bucket_region]
+}

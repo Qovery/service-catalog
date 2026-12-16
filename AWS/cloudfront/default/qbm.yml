@@ -56,8 +56,8 @@ spec:
     - name: "s3_bucket_region"
       type: "string"
       required: false
-      description: "Leave empty: the cluster region. Set the bucket's region (e.g. us-east-1) only when it differs."
-      pattern: "^([a-z]{2}(-gov)?-[a-z]+-[0-9])?$"
+      description: "Commercial AWS region of the bucket. Defaults to the cluster region."
+      pattern: "^((af|ap|ca|eu|il|me|mx|sa|us)-[a-z]+-[0-9]+)?$"
     - name: "s3_origin_path"
       type: "string"
       required: false

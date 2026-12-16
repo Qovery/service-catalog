@@ -23,7 +23,7 @@ Ignored in custom mode, except `s3_origin_path`, which is refused there.
 
 | Name               | Type   | Default          | Description |
 | ------------------ | ------ | ---------------- | ----------- |
-| `s3_bucket_region` | string | cluster region   | Region of the bucket. Leave empty when the bucket is in the cluster's region. |
+| `s3_bucket_region` | string | cluster region   | Commercial AWS region of the bucket. Defaults to the cluster region. |
 | `s3_origin_path`   | string | bucket root      | Folder served as the site root, e.g. `/site` or `/site/v1`: folder names of letters, digits, `_` or `-`, each after a `/`, no trailing `/`, no `.` or `..`. |
 | `spa_fallback`     | bool   | `true`           | A path whose last part has no dot loads the root document, so deep links open the app. Paths under `/assets/` and `/.well-known/` are never rewritten. `false` serves every path as is. |
 

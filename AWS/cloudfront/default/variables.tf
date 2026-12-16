@@ -40,11 +40,11 @@ variable "s3_bucket_name" {
 variable "s3_bucket_region" {
   type        = string
   default     = ""
-  description = "Leave empty: the cluster region. Set the bucket's region (e.g. us-east-1) only when it differs."
+  description = "Commercial AWS region of the bucket. Defaults to the cluster region."
 
   validation {
-    condition     = var.s3_bucket_region == "" || can(regex("^[a-z]{2}(-gov)?-[a-z]+-[0-9]$", var.s3_bucket_region))
-    error_message = "s3_bucket_region must be an AWS region such as eu-west-3 or us-gov-west-1."
+    condition     = (var.s3_bucket_name == "" && var.s3_bucket_region == "") || can(regex("^(af|ap|ca|eu|il|me|mx|sa|us)-[a-z]+-[0-9]+$", var.s3_bucket_region != "" ? var.s3_bucket_region : var.region))
+    error_message = "The S3 bucket must be in a commercial AWS region such as eu-west-3. Set s3_bucket_region if it differs from the cluster region."
   }
 }
 
