@@ -86,6 +86,29 @@ variable "bucket_policy" {
   default     = true
 }
 
+variable "allow_cloudfront_read" {
+  description = "Unset = no CloudFront access. Set true to let CloudFront distributions of this AWS account read objects; needs bucket_policy."
+  type        = bool
+  default     = false
+}
+
+variable "cloudfront_read_prefix" {
+  description = "Unset = CloudFront reads the whole bucket. Set a folder such as site or site/v1, no leading or trailing /, to limit reads to it; needs allow_cloudfront_read."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.cloudfront_read_prefix == "" || can(regex("^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$", var.cloudfront_read_prefix))
+    error_message = "cloudfront_read_prefix must be folder names of letters, digits, '_' or '-' joined by '/', with no leading or trailing '/' and no '.' or '..' (e.g. site or site/v1)."
+  }
+}
+
+variable "random_suffix" {
+  description = "Unset = the bucket is named bucket_name. Set true to add a random 8-character suffix (bucket_name then 54 chars max); changing it replaces the bucket."
+  type        = bool
+  default     = false
+}
+
 variable "role_arn" {
   description = "Unset = use the cluster credentials directly. Set an IAM role ARN of the cluster's AWS account to assume it; cross-account roles are not supported."
   type        = string

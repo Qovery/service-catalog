@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "generatedAt": "2026-12-14T15:43:01Z",
+  "generatedAt": "2026-12-16T07:48:25Z",
   "blueprints": [
     {
       "name": "aws-cloudfront",
@@ -197,7 +197,7 @@
       "majorVersions": [
         {
           "serviceVersion": "default",
-          "latestTag": "AWS/s3/default/1.4.1"
+          "latestTag": "AWS/s3/default/1.5.0"
         }
       ]
     },
