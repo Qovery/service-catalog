@@ -770,6 +770,9 @@ fn value_violation(var: &VarDecl, value: &str) -> Option<String> {
             not_allowed.then(|| "not in allowedValues".to_string())
         }
         _ => {
+            if var.required == Some(true) && value.is_empty() {
+                return Some("a required value cannot be empty".to_string());
+            }
             let length = value.chars().count() as u64;
             if let Some(min) = var.min_length.filter(|min| length < *min) {
                 return Some(format!("shorter than minLength {min}"));
@@ -1163,6 +1166,13 @@ spec:
                 "True",
                 Some("must be true or false"),
             ),
+            (
+                "{name: s, type: string, required: true}",
+                "",
+                Some("a required value cannot be empty"),
+            ),
+            ("{name: s, required: true}", "ok", None),
+            ("{name: s, required: false}", "", None),
             (
                 "{name: s, minLength: 3}",
                 "ab",

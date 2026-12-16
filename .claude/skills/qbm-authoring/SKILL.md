@@ -234,7 +234,7 @@ q-core checks the same rules again when it creates a stack:
   - `folder`, the built files' folder inside the image: an absolute path that is never `/` and has
     no `.` or `..` segment. It is a `value` matching `^(/\.?[A-Za-z0-9_-][A-Za-z0-9._-]*)+$`, or an
     `input` of a non-sensitive string stack variable that declares exactly that `pattern`.
-- **Each error names the stage and the key**: ``ERROR: <dir>: stage `cdn`: inputs.s3_bucket_name: …``.
+- **Wire validation errors name the stage and the key**, for example ``ERROR: <dir>: stage `cdn`: inputs.s3_bucket_name: …``.
 
 Three rules no check can see:
 
