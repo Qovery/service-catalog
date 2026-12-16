@@ -13,7 +13,7 @@ Creates an S3 bucket with encryption, versioning, and public access block config
 | `bucket_policy`          | bool   | no       |           | `true`  | Enforce TLS: attach a bucket policy that denies plain HTTP requests                                                                                                                                                                                                              |
 | `allow_cloudfront_read`  | bool   | no       |           | `false` | Unset = no CloudFront access. Set `true` to let CloudFront distributions of this AWS account read objects (`s3:GetObject` only). Needs `bucket_policy = true`: the read is a statement of that policy. See [CloudFront access](#cloudfront-access).                              |
 | `cloudfront_read_prefix` | string | no       |           | —       | Unset = CloudFront reads the whole bucket. Set a folder such as `site` or `site/v1` to limit reads to `<prefix>/*`: folder names of letters, digits, `_` or `-` joined by `/`, with no leading or trailing `/` and no `.` or `..` segment. Needs `allow_cloudfront_read = true`. |
-| `random_suffix`          | bool   | no       |           | `false` | Unset = the bucket is named `bucket_name`. Set `true` to append `-` and 8 random lowercase letters or digits, so no clone of the service reuses the name; `bucket_name` is then 54 characters at most. Changing it replaces the bucket.                                          |
+| `random_suffix`          | bool   | no       |           | `false` | Unset = the bucket is named `bucket_name`. Set `true` to append `-` and 8 random lowercase letters or digits, reducing the risk of name collisions between clones. The final name must still be globally unique. Limit `bucket_name` to 54 characters. Changing it replaces the bucket.                                          |
 | `role_arn`               | string | no       |           | —       | Unset = use the cluster credentials directly. Set an IAM role ARN of the cluster's AWS account to assume it; cross-account roles are not supported.                                                                                                                              |
 
 ## Outputs
@@ -23,7 +23,7 @@ Creates an S3 bucket with encryption, versioning, and public access block config
 | `bucket_arn`                  | Bucket ARN                                                                                   |
 | `bucket_name`                 | Bucket name (lowercased, plus the random suffix when `random_suffix` is set)                 |
 | `bucket_region`               | Bucket region                                                                                |
-| `bucket_regional_domain_name` | Regional domain name, `<bucket>.s3.<region>.amazonaws.com`: the origin domain for CloudFront |
+| `bucket_regional_domain_name` | Regional domain name returned by AWS for the bucket, used as the CloudFront origin |
 
 ## CloudFront access
 
