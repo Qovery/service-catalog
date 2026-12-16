@@ -21,10 +21,10 @@ override_resource {
   }
 }
 
-override_resource {
-  target = random_string.suffix
+override_data {
+  target = data.aws_partition.current
   values = {
-    result = "abcd1234"
+    partition = "aws"
   }
 }
 
@@ -111,17 +111,24 @@ run "read_without_a_prefix" {
   }
 }
 
-run "random_suffix" {
+run "source_arn_uses_provider_partition" {
   command = apply
 
   variables {
-    bucket_name   = "My-Site"
-    random_suffix = true
+    allow_cloudfront_read = true
+    region                = "us-gov-west-1"
+  }
+
+  override_data {
+    target = data.aws_partition.current
+    values = {
+      partition = "aws-us-gov"
+    }
   }
 
   assert {
-    condition     = aws_s3_bucket.this.bucket == "my-site-abcd1234"
-    error_message = "The suffix must be appended to the lowercased bucket name."
+    condition     = jsondecode(aws_s3_bucket_policy.this[0].policy).Statement[1].Condition.ArnLike["aws:SourceArn"] == "arn:aws-us-gov:cloudfront::123456789012:distribution/*"
+    error_message = "The distribution ARN must use the provider partition."
   }
 }
 

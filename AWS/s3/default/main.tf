@@ -75,6 +75,10 @@ resource "aws_s3_bucket_public_access_block" "this" {
   restrict_public_buckets = true
 }
 
+data "aws_partition" "current" {
+  count = var.allow_cloudfront_read ? 1 : 0
+}
+
 data "aws_caller_identity" "current" {
   count = var.allow_cloudfront_read ? 1 : 0
 }
@@ -90,7 +94,7 @@ locals {
     Resource  = local.cloudfront_read_resource
     Condition = {
       ArnLike = {
-        "aws:SourceArn" = "arn:aws:cloudfront::${data.aws_caller_identity.current[0].account_id}:distribution/*"
+        "aws:SourceArn" = "arn:${data.aws_partition.current[0].partition}:cloudfront::${data.aws_caller_identity.current[0].account_id}:distribution/*"
       }
       StringEquals = {
         "aws:SourceAccount" = data.aws_caller_identity.current[0].account_id
