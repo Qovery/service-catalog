@@ -59,7 +59,7 @@ and **must not** list `cluster` in `credentials.allowedValues`.
 
 ```yaml
 apiVersion: "qovery.com/v1"          # required; presence is checked, and every blueprint uses this
-kind: ServiceBlueprint               # required (StackBlueprint needs spec.stages instead)
+kind: ServiceBlueprint               # required; a StackBlueprint is shaped differently, see "qbm.yml — StackBlueprint"
 
 metadata:
   name: "aws-rds-postgresql"         # required; by convention kebab-case, provider-then-service
@@ -159,6 +159,95 @@ spec:
 - Always set resource **requests and limits** in `values.yaml`. Chart defaults are usually too low
   and the pod OOMs before readiness.
 - Keep the variable contract stable inside a software major. A rename is a major bump.
+
+## `qbm.yml` — StackBlueprint
+
+A StackBlueprint composes released ServiceBlueprints of this catalog. Its stages deploy in order,
+and each stage's inputs come from the stack's own variables, from an earlier stage's outputs, or
+from constants. It has `qbm.yml` and `README.md` only. q-core creates one member service per stage
+and deploys them all in one deployment.
+
+```yaml
+apiVersion: "qovery.com/v1"
+kind: StackBlueprint
+
+metadata: {...}                      # the same fields and rules as a ServiceBlueprint
+
+spec:
+  credentials: cluster               # required; the only mode a stack supports
+  variables: [...]                   # the stack's inputs, in the variable shape below
+  stages:                            # in deployment order, 1 to 10
+    - name: storage                  # ^[a-z][a-z0-9-]{0,29}$, unique in the stack
+      source: Blueprint
+      tag: AWS/s3/default/1.5.0      # an exact release of a member of this catalog
+      inputs:                        # member variable -> wire
+        bucket_name: {input: bucket_name}
+        force_destroy: {value: "true"}
+    - name: cdn
+      source: Blueprint
+      tag: AWS/cloudfront/default/1.3.0
+      inputs:
+        s3_bucket_name: {output: storage.bucket_name}
+    - name: site
+      source: Build                  # the Build is given in the create request's stage_sources
+      publish:
+        folder: {input: site_folder}
+        bucket: {output: storage.bucket_name}
+        region: {output: storage.bucket_region}
+        prefix: {value: "site"}
+```
+
+There is no `spec.engine` and no `spec.contextVariables`: each member brings its own engine, and
+q-core fills each member's context. The directory follows the usual
+`{PROVIDER}/{service}/{major}/` layout. A `stacks/` directory is skipped by discovery, so a stack
+there is never validated, listed or tagged.
+
+A wire has exactly one key:
+
+| Wire | Reads | Rules |
+| --- | --- | --- |
+| `{input: <variable>}` | a variable of the stack's `spec.variables` | the same `type` and `sensitive` as the member variable; every stack variable feeds at least one wire |
+| `{output: <stage>.<output>}` | an output that an **earlier** Blueprint stage's member declares in `spec.outputs` at its tag | no forward or self reference; a sensitive output feeds a sensitive variable only |
+| `{value: "<string>"}` | a constant | never into a sensitive variable; passes the member variable's type, `allowedValues`, `pattern`, `min`/`max` and length rules |
+
+Values are strings, like defaults: `{value: "true"}`, never `{value: true}`.
+
+No YAML anchors (`&name`) or aliases (`*name`, `<<: *name`) anywhere in a stack's `qbm.yml`:
+q-core reads a stack without resolving them, so write each value out. catalog-gen refuses them.
+
+`catalog-gen validate` checks every stage against its member's `qbm.yml` at the pinned tag, and
+q-core checks the same rules again when it creates a stack:
+
+- **A Blueprint stage** pins `<PROVIDER>/<service>/<major>/<X.Y.Z>`:
+  - an exact release: no `-rc` tag, no branch, never the stack itself;
+  - of the stack's own provider directory, and present in this repo;
+  - a ServiceBlueprint (stacks don't nest) whose credentials allow `cluster`.
+
+  Its `inputs` keys are the member's `spec.variables`, never its `contextVariables`. Every variable
+  the member requires without a default is wired.
+- **A Build stage**, at most one per stack, has no `tag` and no `inputs`: nothing is wired into
+  the Build, and no wire reads from it. Its `publish` has exactly four keys:
+  - `bucket` and `region`: non-sensitive `output` wires of earlier Blueprint stages, so the
+    publisher only writes where the stack's own members say;
+  - `prefix`: a `value` matching `^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$`, with no leading or
+    trailing `/`;
+  - `folder`, the built files' folder inside the image: an absolute path that is never `/` and has
+    no `.` or `..` segment. It is a `value` matching `^(/\.?[A-Za-z0-9_-][A-Za-z0-9._-]*)+$`, or an
+    `input` of a non-sensitive string stack variable that declares exactly that `pattern`.
+- **Wire validation errors name the stage and the key**, for example ``ERROR: <dir>: stage `cdn`: inputs.s3_bucket_name: …``.
+
+Three rules no check can see:
+
+- **A stack composes released members and holds no logic.** What a stage needs that its member
+  can't do yet goes into the member first, released under its own version. The stack then pins
+  that version.
+- **Pin what the stack depends on as a `value`.** A wired input is locked on the member: the
+  person who creates the stack can't change it, and a later member version with another default
+  doesn't either. Leave to the member's default only what the stack doesn't rely on.
+- **A stack is live only where q-core's stack switch is on.** Merging releases the tag and lists
+  the stack in `catalog.json`, but q-core hides StackBlueprint entries and refuses their tags for
+  every organization outside `qovery.blueprint.stack.organization-ids`. Merge a stack only once
+  q-core and the engine run every source it uses.
 
 ## Variable declarations
 
@@ -575,6 +664,9 @@ There is no mise task for validation — CI runs `catalog-gen validate --root .`
 builds out of the PR's own source. Locally, run the same thing through cargo:
 
 ```sh
+# a StackBlueprint is checked against its members' qbm.yml at their tags
+git fetch --tags
+
 # schema + qbm.yml ↔ variables.tf contract; prints "OK: <path>" per blueprint
 cargo run --release --manifest-path tools/catalog-gen/Cargo.toml -- validate --root .
 
@@ -594,6 +686,7 @@ Common validator messages and what they mean:
 | `'x' name looks sensitive — add sensitive: true` | Name matches the sensitive pattern. Add the flag or rename. |
 | `spec.engine.provider 'AWS' does not match top-level directory 'SCW'` | Manifest and directory disagree; the Console would 404. |
 | `EXTERNAL blueprints require spec.engine.credentials.default = env` | No cluster credentials exist for `EXTERNAL`. |
+| ``member tag `x` not found in this catalog`` | A stack pins a member that isn't released yet (merge it first), or the clone has no tags (`git fetch --tags`). |
 
 ## What none of this proves
 

@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod stack;
+
 // ---------------------------------------------------------------------------
 // CLI
 // ---------------------------------------------------------------------------
@@ -159,6 +161,8 @@ struct ValidateSpec {
     variables: Vec<VarDecl>,
     #[serde(rename = "contextVariables")]
     context_variables: Vec<VarDecl>,
+    /// StackBlueprint only: the credentials mode the stack runs its members with.
+    credentials: Option<serde_yaml::Value>,
     stages: Option<serde_yaml::Value>,
 }
 
@@ -326,6 +330,7 @@ struct VarDecl {
     source: Option<String>,
     #[serde(rename = "type")]
     type_: Option<String>,
+    required: Option<bool>,
     default: Option<String>,
     #[serde(rename = "allowedValues")]
     allowed_values: Option<Vec<String>>,
@@ -912,11 +917,14 @@ fn validate_blueprints(root: &Path) -> Result<()> {
         };
 
         if kind == "StackBlueprint" {
-            if spec.stages.is_none() {
-                errors.push(format!(
-                    "{}: spec.stages required for StackBlueprint",
-                    vd.full_path
-                ));
+            if stack::refuse_anchors_and_aliases(&vd.full_path, &content, &mut errors) {
+                stack::validate_stack(
+                    &vd.full_path,
+                    &vd.provider,
+                    spec,
+                    &|tag| stack::member_qbm_at_tag(root, tag),
+                    &mut errors,
+                );
             }
         } else {
             let engine = spec.engine.as_ref();
