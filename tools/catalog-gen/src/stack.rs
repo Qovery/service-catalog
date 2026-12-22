@@ -945,6 +945,50 @@ spec:
         errors
     }
 
+    #[test]
+    fn static_frontend_bucket_names_match_the_pinned_s3_rules() {
+        let manifest = include_str!("../../../AWS/static-frontend/default/qbm.yml");
+        let stack: ValidateQbm = serde_yaml::from_str(manifest).unwrap();
+        let spec = stack.spec.unwrap();
+        let bucket = spec
+            .variables
+            .iter()
+            .find(|v| v.name == "bucket_name")
+            .unwrap();
+        for name in [
+            "xn--site",
+            "XN--site",
+            "a-s3alias",
+            "site--S3Alias",
+            "ab",
+            "-site",
+            "site-",
+            "a_b",
+            &"a".repeat(55),
+        ] {
+            assert!(value_violation(bucket, name).is_some(), "accepted {name}");
+        }
+        for name in [
+            "abc",
+            "xn-site",
+            "x--site",
+            "axn--site",
+            "s3alias",
+            "site-s3alias2",
+            "site-s3alias-more",
+            "site-13alias",
+            "site-s4alias",
+            "site-s3blias",
+            "site-s3amias",
+            "site-s3aljas",
+            "site-s3alibs",
+            "site-s3aliat",
+            &"a".repeat(54),
+        ] {
+            assert_eq!(value_violation(bucket, name), None, "rejected {name}");
+        }
+    }
+
     // Each case edits the static-frontend fixture once and expects one error line saying why.
     fn assert_refused(cases: &[(&str, &str, &str)]) {
         for (from, to, expected) in cases {
