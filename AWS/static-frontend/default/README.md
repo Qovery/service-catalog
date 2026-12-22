@@ -9,7 +9,7 @@ This is a `StackBlueprint`. It holds no Terraform of its own: it composes two re
 | Stage | Source | What it is |
 | --- | --- | --- |
 | `storage` | [`AWS/s3/default/1.5.0`](../../s3/default) | A private, versioned, encrypted bucket. CloudFront distributions of the account can read its `site/` folder, and nothing public can read it: Block Public Access is on. |
-| `cdn` | [`AWS/cloudfront/default/1.3.0`](../../cloudfront/default) | A distribution in S3 mode on the bucket's `/site` folder: origin access control, deep links sent to `index.html`, security headers, and a real 404. |
+| `cdn` | [`AWS/cloudfront/default/1.3.0`](../../cloudfront/default) | A distribution in S3 mode on the bucket's `/site` folder: origin access control, SPA routing and security headers. |
 | `site` | `Build` | Your project's Build, given when the stack is created. Each deployment builds the image, reads `site_folder` out of it and uploads the files to the bucket under `site/`. |
 
 Each stage starts once the previous one is deployed, and reads what it needs from it: the `cdn` and `site` stages take the bucket's name and region from the `storage` stage's outputs. The site's URL is the `cdn` stage's `url` output.
@@ -20,8 +20,8 @@ Each stage starts once the previous one is deployed, and reads what it needs fro
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `bucket_name` | string | Base name of the bucket. Lowercased, then `-` and 8 random lowercase letters or digits are appended, so two stacks never share a bucket: 3–54 letters, digits or hyphens, starting and ending with a letter or digit. |
-| `site_folder` | string | Absolute path of the built site inside your image, such as `/usr/share/nginx/html` or `/app/dist`. Never `/`, and no `.` or `..` segment. The folder and its parents must hold only regular files and folders, since a link or a device fails the deployment, and at most 10 000 files and 512 MiB. Put a `404.html` at its root: CloudFront answers it for any missing file. |
+| `bucket_name` | string | Use 3–54 letters, digits or hyphens, starting and ending with a letter or digit. S3 reserves the prefix `xn--` and suffix `-s3alias`, regardless of case. The stack lowercases the name and appends a hyphen and 8 random letters or digits. |
+| `site_folder` | string | Absolute path of the built site inside your image, such as `/usr/share/nginx/html` or `/app/dist`. Never `/`, and no `.` or `..` segment. The folder and its parents must hold only regular files and folders, since a link or a device fails the deployment, and at most 10 000 files and 512 MiB. Include `404.html` at the root of this folder for missing files. |
 
 Every other input of the two members is either pinned by the stack (below) or left to the member's default.
 
@@ -73,7 +73,8 @@ The bucket and the region the site is uploaded to come only from the `storage` s
 - **A deployment runs every stage**: the bucket and the distribution are planned and applied again (with no change when nothing moved), then the site is built and uploaded.
 - **The upload order keeps open tabs working.** Every non-HTML file goes first, then the release record, then the HTML files, the root `index.html` last. Nothing is deleted, so a page opened before a release still loads its lazy files after it, and the new version shows on the next page load with no cache purge.
 - **Cache headers.** A non-HTML file under `assets/`, `_next/static/` or `static/`, or one whose name has a hash segment (8 to 64 letters, digits or `_`, with at least one digit and one letter, between `.` or `-`), gets `Cache-Control: public, max-age=31536000, immutable`. Every other file, every HTML file included, gets `no-cache`. A file under those folders is cached for a year even without a hash in its name, so a changed `assets/logo.svg` stays stale in browsers: hash the names there, or keep a file you change in place elsewhere. The hash test is loose too: `background1.jpg` and `team2024.png` count as hashed, so they are cached for a year. Rename such a file whenever you change it, or give it a name with no such segment.
-- **Deep links** load `index.html`, unless the last part of the path has a dot: `/docs/v1.2` is treated as a file. A missing file is a 404, never the app with a 200.
+- **SPA routes** such as `/docs/setup` load `index.html` with HTTP 200 whenever the last path segment has no dot. The app handles unknown routes.
+- **File requests** go directly to S3. These include paths with a dot in the last segment, such as `/docs/v1.2`, and all paths under `/assets` or `/.well-known`, even without a dot. For a missing file, CloudFront serves `404.html` with HTTP 404. If that page is missing too, CloudFront can return HTTP 403.
 - **Everything in the folder is public.** A value the build writes into the files is served to anyone. Pass secrets to the build as Build secrets only, never as public build variables (`VITE_`, `NEXT_PUBLIC_`, …).
 - **Each upload writes a release record**, `site/.qovery/releases/<execution id>.json`, and the distribution serves it publicly like any other file. It holds the ids, the image repository and digest, the commit id, the folder and the file list. It never holds the registry host, the AWS account or a secret.
 - **A failed build or upload fails the deployment**, and the stack names the `site` stage and the cause. What the previous release uploaded keeps serving, except when the failure comes while the HTML uploads: some pages may then be on the new release already, so deploy again.

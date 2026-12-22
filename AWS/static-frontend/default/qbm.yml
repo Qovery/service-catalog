@@ -22,8 +22,20 @@ spec:
     - name: "bucket_name"
       type: "string"
       required: true
-      description: "Lowercased, plus an 8-character random suffix: 3–54 letters, digits or hyphens, starting and ending with a letter or digit."
-      pattern: "^[A-Za-z0-9][A-Za-z0-9-]{1,52}[A-Za-z0-9]$"
+      description: "3–54 letters, digits or hyphens, starting and ending with a letter or digit. Cannot start with xn-- or end with -s3alias (case-insensitive). Lowercased before appending a random suffix."
+      # S3 validates the base name before adding the random suffix. Rust regex has no lookaround.
+      # Accept plain alphanumerics, or split at the last hyphen. The part before it must
+      # rule out xn--. A seven-character final segment must differ from s3alias somewhere.
+      pattern: "^(?:[A-Za-z0-9]+|\
+        (?:[Xx][Nn]?|(?:[A-WY-Za-wy-z0-9]|[Xx][A-MO-Za-mo-z0-9-]|[Xx][Nn]-?[A-Za-z0-9])[A-Za-z0-9-]*)-\
+        (?:[A-Za-z0-9]{1,6}|[A-Za-z0-9]{8,}|\
+        [A-RT-Za-rt-z0-9][A-Za-z0-9]{6}|\
+        [Ss][A-Za-z0-24-9][A-Za-z0-9]{5}|\
+        [Ss]3[B-Zb-z0-9][A-Za-z0-9]{4}|\
+        [Ss]3[Aa][A-KM-Za-km-z0-9][A-Za-z0-9]{3}|\
+        [Ss]3[Aa][Ll][A-HJ-Za-hj-z0-9][A-Za-z0-9]{2}|\
+        [Ss]3[Aa][Ll][Ii][B-Zb-z0-9][A-Za-z0-9]|\
+        [Ss]3[Aa][Ll][Ii][Aa][A-RT-Za-rt-z0-9]))$"
       minLength: 3
       maxLength: 54
     - name: "site_folder"
