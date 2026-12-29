@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "generatedAt": "2026-12-18T16:46:32Z",
+  "generatedAt": "2026-12-29T16:21:37Z",
   "blueprints": [
     {
       "name": "aws-cloudfront",
@@ -685,7 +685,7 @@
       "majorVersions": [
         {
           "serviceVersion": "8",
-          "latestTag": "SCW/mysql/8/1.5.2"
+          "latestTag": "SCW/mysql/8/1.6.0"
         }
       ]
     },
@@ -726,7 +726,7 @@
       "majorVersions": [
         {
           "serviceVersion": "16",
-          "latestTag": "SCW/postgres/16/1.5.2"
+          "latestTag": "SCW/postgres/16/1.6.0"
         }
       ]
     }

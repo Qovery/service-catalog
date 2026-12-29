@@ -5,7 +5,7 @@ metadata:
   name: "scaleway-mysql"
   displayName: "Scaleway MySQL"
   primaryCategory: "Databases & Caches"
-  version: "1.5.2"
+  version: "1.6.0"
   description: "Scaleway Managed Database MySQL instance with configurable node type, storage, backups, and network ACL"
   icon: "app://qovery-console/mysql"
   serviceFamily: "mysql"
@@ -84,7 +84,7 @@ spec:
       type: "string"
       required: true
       default: "DB-DEV-S"
-      description: "Scaleway node type"
+      description: "Scaleway node type. DB-POP2 types (fr-par, nl-ams, pl-waw) need block storage: set volume_type to sbs_5k or sbs_15k and volume_size_gb to 10 or more."
       allowedValues:
         - "DB-DEV-S"
         - "DB-DEV-M"
@@ -94,11 +94,16 @@ spec:
         - "DB-GP-M"
         - "DB-GP-L"
         - "DB-GP-XL"
+        - "DB-POP2-2C-8G"
+        - "DB-POP2-4C-16G"
+        - "DB-POP2-8C-32G"
+        - "DB-POP2-16C-64G"
+        - "DB-POP2-32C-128G"
     - name: "volume_type"
       type: "string"
       required: false
       default: "lssd"
-      description: "Volume backend type (lssd = local SSD; sbs_5k/sbs_15k = block SSD at 5k/15k IOPS)"
+      description: "lssd = local SSD, only with DB-DEV and DB-GP node types; sbs_5k/sbs_15k = block SSD at 5k/15k IOPS"
       allowedValues:
         - "lssd"
         - "sbs_5k"
@@ -110,6 +115,11 @@ spec:
       description: "GB, 5–10000"
       min: 5
       max: 10000
+    - name: "encryption_at_rest"
+      type: "bool"
+      required: false
+      default: "false"
+      description: "Set at creation, block storage only, Scaleway-managed keys; cannot be turned off. An existing database is encrypted through the Scaleway API."
     - name: "is_ha_cluster"
       type: "bool"
       required: false
@@ -120,6 +130,18 @@ spec:
       required: false
       default: "true"
       description: "Enable automated backups"
+    - name: "backup_schedule_frequency"
+      type: "number"
+      required: false
+      description: "Leave empty to keep the current schedule (Scaleway sets 24 on a new database). Hours between two backups, 1–24; needs activate_backups."
+      min: 1
+      max: 24
+    - name: "backup_schedule_retention"
+      type: "number"
+      required: false
+      description: "Leave empty to keep the current schedule (Scaleway sets 7 on a new database). Days each backup is kept, 1–365; needs activate_backups."
+      min: 1
+      max: 365
     - name: "slow_query_log"
       type: "bool"
       required: false

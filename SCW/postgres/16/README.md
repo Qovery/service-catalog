@@ -21,6 +21,43 @@ Kapsule cluster `qovery-<cluster short id>`. Applications in the cluster reach i
 `publicly_accessible`, a public endpoint filtered by `acl_allowed_cidr` is added. Public access
 needs a narrower CIDR than the `0.0.0.0/0` default, which validation rejects in public mode.
 
+## Upgrading to 1.6.0
+
+Upgrading with the new inputs left as they are changes nothing on the instance. A backup
+schedule changed in the Scaleway console is kept too.
+
+**Moving from `lssd` to a POP2 node type.** Do it in two deploys:
+
+1. Stay on the current node type and change the volume: set `volume_type` to `sbs_5k` or
+   `sbs_15k`, and `volume_size_gb` to at least the database's current volume size (10 or more).
+   Scaleway can't shrink a volume. It copies the data to block storage, and a deploy stops after
+   one hour:
+   - up to about 40 GB, the deploy can do it;
+   - above that, migrate the volume in the Scaleway console first, then set `volume_type` and
+     `volume_size_gb` to match. Otherwise the deploy shows failed while Scaleway is still
+     copying, and you redeploy once the copy is done.
+2. Once the volume is on block storage, change `node_type` to the POP2 type.
+
+On block storage, backups are snapshots instead of logical exports, and are billed differently.
+
+**Encryption at rest.** `encryption_at_rest` only acts when the database is created:
+
+- To encrypt an existing database, call the upgrade endpoint of the Scaleway API with
+  `enable_encryption`, then set the input to `true`. This is irreversible, takes about 1 hour per
+  100 GB, and ends with a few seconds of downtime.
+- Setting the input to `true` on a database that isn't encrypted fails the deploy.
+- A database encrypted outside Qovery can keep the input at `false`: the blueprint never turns
+  encryption off.
+- Scaleway manages the keys; you can't bring your own.
+- Backups are encrypted on block storage only, so `lssd` is refused.
+- Encryption lowers performance by about 15 to 40 %, and HA databases are hit hardest: see
+  [Scaleway's benchmark](https://www.scaleway.com/en/docs/managed-databases-for-postgresql-and-mysql/reference-content/encryption-at-rest-performance-benchmark/).
+- Once a database is encrypted, rolling back to 1.5.2 fails on every deploy.
+
+**Backup schedule.** The bounds of `backup_schedule_frequency` and `backup_schedule_retention`
+follow the choices of the Scaleway console and were not checked against the API. Snapshots
+outlive a deleted instance and stay billed until their retention ends.
+
 ## Upgrading to 1.5.0
 
 Before 1.5.0, `publicly_accessible = false` did not make the instance private: Scaleway created
@@ -38,7 +75,7 @@ applications use the private one.
 | --------------- | ------ | --------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `instance_name` | string |           | Instance name suffix. Letters, digits, hyphens, underscores; must start with a letter or digit; max 100 chars.                |
 | `db_name`       | string |           | PostgreSQL database name. Letters, digits, underscores only; must start with a letter; max 63 chars. Hyphens are not allowed. |
-| `node_type`      | string |          | Scaleway node type (e.g. `DB-DEV-S`, `DB-GP-XS`). Default suggestion: `DB-DEV-S`.         |
+| `node_type`      | string |          | Scaleway node type (e.g. `DB-DEV-S`, `DB-GP-XS`, `DB-POP2-8C-32G`). Default suggestion: `DB-DEV-S`. The `DB-POP2-*` types are sold in `fr-par`, `nl-ams` and `pl-waw`, and need block storage: set `volume_type` to `sbs_5k` or `sbs_15k` and `volume_size_gb` to 10 or more. |
 | `volume_size_gb` | number |          | Volume size in GB (min 5, max 10000). Default suggestion: `5`.                     |
 
 ### Credentials
@@ -58,7 +95,8 @@ empty variable value.
 | Name             | Type   | Default         | Description                                               |
 | ---------------- | ------ | --------------- | --------------------------------------------------------- |
 | `engine_version` | string | `PostgreSQL-16` | Engine version. Allowed: `PostgreSQL-14`, `-15`, `-16`.   |
-| `volume_type`    | string | `lssd`          | Volume backend: `lssd` (local SSD) or `bssd` (block SSD). |
+| `volume_type`    | string | `lssd` | Volume backend: `lssd` (local SSD), `sbs_5k` or `sbs_15k` (block SSD at 5k or 15k IOPS). `lssd` is only available with the `DB-DEV-*` and `DB-GP-*` node types. |
+| `encryption_at_rest` | bool | `false` | Encrypt the database and its backups, with keys managed by Scaleway. Set at creation only, needs block storage (`sbs_5k` or `sbs_15k`), and can't be turned off. An existing database is encrypted through the Scaleway API (see [Upgrading to 1.6.0](#upgrading-to-160)). |
 | `is_ha_cluster`  | bool   | `false`         | Enable HA cluster mode (multi-node, automatic failover).  |
 
 ### Backups & ACL
@@ -66,6 +104,8 @@ empty variable value.
 | Name                  | Type   | Default     | Description                                                                                    |
 | --------------------- | ------ | ----------- | ---------------------------------------------------------------------------------------------- |
 | `activate_backups`    | bool   | `true`      | Enable automated backups.                                                                      |
+| `backup_schedule_frequency` | number | _unset_ | Hours between two automated backups, a whole number from 1 to 24. Leave empty to keep the current schedule: Terraform sends nothing, and Scaleway sets 24 hours on a new database. Clearing it later keeps the last value. Needs `activate_backups`. |
+| `backup_schedule_retention` | number | _unset_ | Days each automated backup is kept, a whole number from 1 to 365. Leave empty to keep the current schedule: Terraform sends nothing, and Scaleway sets 7 days on a new database. Clearing it later keeps the last value. Needs `activate_backups`. |
 | `publicly_accessible` | bool   | `false`     | Open the database to traffic from `acl_allowed_cidr` through a public endpoint. When false, a new database has no public endpoint and is reachable only from the cluster's private network. Turning it off on an existing database keeps its public endpoint: delete it in the Scaleway console (see [Upgrading to 1.5.0](#upgrading-to-150)). |
 | `acl_allowed_cidr`    | string | `0.0.0.0/0` | Single CIDR allowed to reach the instance. Only used when `publicly_accessible` is true; must not be 0.0.0.0/0 when public. Use the console for multi-CIDR allowlists. |
 
