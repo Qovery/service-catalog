@@ -103,17 +103,22 @@ variable "engine_version" {
 variable "node_type" {
   type        = string
   default     = "DB-DEV-S"
-  description = "Node type (e.g. DB-DEV-S, DB-GP-XS)"
+  description = "Scaleway node type. DB-POP2 types (fr-par, nl-ams, pl-waw) need block storage: set volume_type to sbs_5k or sbs_15k and volume_size_gb to 10 or more."
 }
 
 variable "volume_type" {
   type        = string
   default     = "lssd"
-  description = "Volume backend type: lssd (local SSD), sbs_5k or sbs_15k (block SSD, 5k/15k IOPS)"
+  description = "lssd = local SSD, only with DB-DEV and DB-GP node types; sbs_5k/sbs_15k = block SSD at 5k/15k IOPS"
 
   validation {
     condition     = contains(["lssd", "sbs_5k", "sbs_15k"], var.volume_type)
     error_message = "volume_type must be one of: lssd, sbs_5k, sbs_15k."
+  }
+
+  validation {
+    condition     = var.volume_type != "lssd" || can(regex("(?i)^db-(dev|gp)-", var.node_type))
+    error_message = "volume_type lssd (local storage) is only available with first-generation node types (DB-DEV-*, DB-GP-*): set volume_type to sbs_5k or sbs_15k and volume_size_gb to at least 10 for node_type ${var.node_type}."
   }
 }
 
@@ -125,6 +130,22 @@ variable "volume_size_gb" {
   validation {
     condition     = var.volume_size_gb >= 5 && var.volume_size_gb <= 10000
     error_message = "volume_size_gb must be between 5 and 10000."
+  }
+  validation {
+    condition     = !can(regex("(?i)^db-pop2-", var.node_type)) ? true : var.volume_size_gb >= 10
+    error_message = "DB-POP2 node types need a block volume of at least 10 GB: set volume_size_gb to 10 or more for node_type ${var.node_type}."
+  }
+}
+
+variable "encryption_at_rest" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Set at creation, block storage only, Scaleway-managed keys; cannot be turned off. An existing database is encrypted through the Scaleway API."
+
+  validation {
+    condition     = !var.encryption_at_rest || var.volume_type != "lssd"
+    error_message = "encryption_at_rest needs block storage (volume_type sbs_5k or sbs_15k): backups on local storage are logical exports, which Scaleway doesn't encrypt."
   }
 }
 
@@ -138,6 +159,38 @@ variable "activate_backups" {
   type        = bool
   default     = true
   description = "Enable automated backups"
+}
+
+variable "backup_schedule_frequency" {
+  type        = number
+  default     = null
+  description = "Leave empty to keep the current schedule (Scaleway sets 24 on a new database). Hours between two backups, 1–24; needs activate_backups."
+
+  validation {
+    condition     = var.backup_schedule_frequency == null ? true : (floor(var.backup_schedule_frequency) == var.backup_schedule_frequency && var.backup_schedule_frequency >= 1 && var.backup_schedule_frequency <= 24)
+    error_message = "backup_schedule_frequency must be a whole number of hours between 1 and 24."
+  }
+
+  validation {
+    condition     = var.backup_schedule_frequency == null ? true : var.activate_backups
+    error_message = "backup_schedule_frequency needs backups: set activate_backups to true to use a backup schedule."
+  }
+}
+
+variable "backup_schedule_retention" {
+  type        = number
+  default     = null
+  description = "Leave empty to keep the current schedule (Scaleway sets 7 on a new database). Days each backup is kept, 1–365; needs activate_backups."
+
+  validation {
+    condition     = var.backup_schedule_retention == null ? true : (floor(var.backup_schedule_retention) == var.backup_schedule_retention && var.backup_schedule_retention >= 1 && var.backup_schedule_retention <= 365)
+    error_message = "backup_schedule_retention must be a whole number of days between 1 and 365."
+  }
+
+  validation {
+    condition     = var.backup_schedule_retention == null ? true : var.activate_backups
+    error_message = "backup_schedule_retention needs backups: set activate_backups to true to use a backup schedule."
+  }
 }
 
 variable "slow_query_log" {
