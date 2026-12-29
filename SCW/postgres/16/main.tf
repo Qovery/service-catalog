@@ -50,9 +50,14 @@ resource "scaleway_rdb_instance" "this" {
   is_ha_cluster  = var.is_ha_cluster
   disable_backup = !var.activate_backups
 
+  backup_schedule_frequency = var.backup_schedule_frequency
+  backup_schedule_retention = var.backup_schedule_retention
+
   volume_type = var.volume_type
   # Scaleway rejects volume_size_in_gb for lssd — size is fixed by node_type there.
   volume_size_in_gb = var.volume_type == "lssd" ? null : var.volume_size_gb
+
+  encryption_at_rest = var.encryption_at_rest
 
   # Initial admin user — required by the Scaleway provider on instance create.
   user_name = local.db_username
@@ -72,6 +77,16 @@ resource "scaleway_rdb_instance" "this" {
   dynamic "load_balancer" {
     for_each = var.publicly_accessible ? [1] : []
     content {}
+  }
+
+  # Create-only: encrypting in place copies the data at about 1 h per 100 GB, and the deploy job stops after 3600 s.
+  lifecycle {
+    ignore_changes = [encryption_at_rest]
+
+    postcondition {
+      condition     = !var.encryption_at_rest || coalesce(self.encryption_at_rest, false)
+      error_message = "encryption_at_rest is true but this instance isn't encrypted: Qovery sets encryption at creation only. Encrypt an existing database through the Scaleway API (irreversible, about 1 hour per 100 GB, a few seconds of downtime at the end), or set encryption_at_rest back to false."
+    }
   }
 }
 
