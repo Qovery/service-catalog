@@ -108,6 +108,71 @@ run "pop2_block_volume_below_10_gb" {
   expect_failures = [var.volume_size_gb]
 }
 
+run "dedicated3_encrypted_ha" {
+  command = plan
+
+  variables {
+    node_type          = "RDB-DEDICATED3-8C-32G"
+    volume_type        = "sbs_5k"
+    volume_size_gb     = 300
+    is_ha_cluster      = true
+    encryption_at_rest = true
+  }
+
+  assert {
+    condition     = scaleway_rdb_instance.this.node_type == "RDB-DEDICATED3-8C-32G"
+    error_message = "node_type must reach the instance."
+  }
+
+  assert {
+    condition     = scaleway_rdb_instance.this.volume_size_in_gb == 300
+    error_message = "volume_size_gb must reach the instance on block storage."
+  }
+
+  assert {
+    condition     = scaleway_rdb_instance.this.encryption_at_rest == true
+    error_message = "encryption_at_rest must reach the instance."
+  }
+
+  assert {
+    condition     = scaleway_rdb_instance.this.is_ha_cluster == true
+    error_message = "is_ha_cluster must reach the instance."
+  }
+}
+
+run "dedicated3_with_lssd" {
+  command = plan
+
+  variables {
+    node_type      = "RDB-DEDICATED3-2C-8G"
+    volume_size_gb = 10
+  }
+
+  expect_failures = [var.volume_type]
+}
+
+run "dedicated3_block_volume_below_10_gb" {
+  command = plan
+
+  variables {
+    node_type      = "RDB-DEDICATED3-2C-8G"
+    volume_type    = "sbs_5k"
+    volume_size_gb = 9
+  }
+
+  expect_failures = [var.volume_size_gb]
+}
+
+run "dedicated3_block_volume_10_gb" {
+  command = plan
+
+  variables {
+    node_type      = "RDB-DEDICATED3-2C-8G"
+    volume_type    = "sbs_5k"
+    volume_size_gb = 10
+  }
+}
+
 run "encryption_with_lssd" {
   command = plan
 

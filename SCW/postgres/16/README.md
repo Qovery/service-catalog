@@ -21,6 +21,12 @@ Kapsule cluster `qovery-<cluster short id>`. Applications in the cluster reach i
 `publicly_accessible`, a public endpoint filtered by `acl_allowed_cidr` is added. Public access
 needs a narrower CIDR than the `0.0.0.0/0` default, which validation rejects in public mode.
 
+## Upgrading to 1.7.0
+
+Upgrading with the inputs left as they are changes nothing on the instance. 1.7.0 adds the
+`RDB-DEDICATED3-*` node types for new databases. Moving an existing database to one of them
+hasn't been tested.
+
 ## Upgrading to 1.6.0
 
 Upgrading with the new inputs left as they are changes nothing on the instance. A backup
@@ -75,7 +81,7 @@ applications use the private one.
 | --------------- | ------ | --------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `instance_name` | string |           | Instance name suffix. Letters, digits, hyphens, underscores; must start with a letter or digit; max 100 chars.                |
 | `db_name`       | string |           | PostgreSQL database name. Letters, digits, underscores only; must start with a letter; max 63 chars. Hyphens are not allowed. |
-| `node_type`      | string |          | Scaleway node type (e.g. `DB-DEV-S`, `DB-GP-XS`, `DB-POP2-8C-32G`). Default suggestion: `DB-DEV-S`. The `DB-POP2-*` types are sold in `fr-par`, `nl-ams` and `pl-waw`, and need block storage: set `volume_type` to `sbs_5k` or `sbs_15k` and `volume_size_gb` to 10 or more. |
+| `node_type`      | string |          | Scaleway node type (e.g. `DB-DEV-S`, `DB-GP-XS`, `DB-POP2-8C-32G`, `RDB-DEDICATED3-4C-16G`). Default suggestion: `DB-DEV-S`. The `DB-POP2-*` types are sold in `fr-par`, `nl-ams` and `pl-waw`, and need block storage: set `volume_type` to `sbs_5k` or `sbs_15k` and `volume_size_gb` to 10 or more. The `RDB-DEDICATED3-*` types are sold in `fr-par` and `nl-ams`, not in `pl-waw`, and need block storage too (`sbs_5k` or `sbs_15k`) with `volume_size_gb` 10 or more. |
 | `volume_size_gb` | number |          | Volume size in GB (min 5, max 10000). Default suggestion: `5`.                     |
 
 ### Credentials
