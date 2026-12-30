@@ -133,6 +133,11 @@ run "dedicated3_encrypted_ha" {
     condition     = scaleway_rdb_instance.this.encryption_at_rest == true
     error_message = "encryption_at_rest must reach the instance."
   }
+
+  assert {
+    condition     = scaleway_rdb_instance.this.is_ha_cluster == true
+    error_message = "is_ha_cluster must reach the instance."
+  }
 }
 
 run "dedicated3_with_lssd" {
