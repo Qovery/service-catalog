@@ -103,7 +103,7 @@ variable "engine_version" {
 variable "node_type" {
   type        = string
   default     = "DB-DEV-S"
-  description = "Scaleway node type. DB-POP2 types (fr-par, nl-ams, pl-waw) need block storage: set volume_type to sbs_5k or sbs_15k and volume_size_gb to 10 or more."
+  description = "Scaleway node type. DB-POP2 (fr-par, nl-ams, pl-waw) and RDB-DEDICATED3 (fr-par, nl-ams) need sbs_5k or sbs_15k and volume_size_gb of 10+."
 }
 
 variable "volume_type" {
@@ -132,8 +132,8 @@ variable "volume_size_gb" {
     error_message = "volume_size_gb must be between 5 and 10000."
   }
   validation {
-    condition     = !can(regex("(?i)^db-pop2-", var.node_type)) ? true : var.volume_size_gb >= 10
-    error_message = "DB-POP2 node types need a block volume of at least 10 GB: set volume_size_gb to 10 or more for node_type ${var.node_type}."
+    condition     = !can(regex("(?i)^(db-pop2|rdb-dedicated3)-", var.node_type)) ? true : var.volume_size_gb >= 10
+    error_message = "DB-POP2 and RDB-DEDICATED3 node types need a block volume of at least 10 GB: set volume_size_gb to 10 or more for node_type ${var.node_type}."
   }
 }
 
